@@ -1,0 +1,1709 @@
+===== BEGIN FILE: tests/Build-Reference.ps1 =====
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+$output = Join-Path $project 'Lift-Supermarket-Trial.rbxlx'
+& (Join-Path $project '.tools/rojo/rojo.exe') build (Join-Path $project 'default.project.json') --output $output
+if ($LASTEXITCODE -ne 0) { throw 'Rojo build failed' }
+# Patch only the generated trial's Studio configuration. Never change production source for a test.
+[xml]$place = Get-Content -LiteralPath $output -Raw
+$module = $place.SelectSingleNode("//Item[@class='ModuleScript'][Properties/string[@name='Name']='Config']")
+$source = $module.SelectSingleNode("Properties/ProtectedString[@name='Source']")
+if (-not $source) { $source = $module.SelectSingleNode("Properties/string[@name='Source']") }
+if (-not $source) { throw 'Missing Config source' }
+$source.InnerText = $source.InnerText.Replace('ReferenceFloor = ""', 'ReferenceFloor = "market"')
+$place.Save($output)
+Write-Output "Built Studio-only trial: $output"
+
+===== END FILE: tests/Build-Reference.ps1 =====
+
+===== BEGIN FILE: tests/Compile.mjs =====
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+delete WebAssembly.Suspending;
+const { LuauState } = await import('../.tools/wasm/package/src/index.js');
+const state = await LuauState.createAsync({});
+let count = 0;
+for (const folder of ['shared', 'server', 'client']) {
+  for (const name of readdirSync(join('src', folder)).filter(x => x.endsWith('.luau'))) {
+    const path = join('src', folder, name);
+    state.loadstring(readFileSync(path, 'utf8'), path, true);
+    count++;
+  }
+}
+state.destroy();
+console.log(`Compiled ${count} Luau sources with luau-web (no Roblox engine execution).`);
+
+===== END FILE: tests/Compile.mjs =====
+
+===== BEGIN FILE: tests/Floors.smoke.luau =====
+-- Test-Floors.ps1 supplies the production Luau sources. The test doubles exercise mission state transitions.
+local function equal(actual, expected, label)
+	assert(actual == expected, label .. " expected " .. tostring(expected) .. ", got " .. tostring(actual))
+end
+
+local Vector3 = {}
+local vector = {}
+function Vector3.new(x, y, z)
+	return setmetatable({ X = x, Y = y, Z = z, Magnitude = math.sqrt(x * x + y * y + z * z) }, vector)
+end
+function vector.__add(a, b)
+	return Vector3.new(a.X + b.X, a.Y + b.Y, a.Z + b.Z)
+end
+function vector.__sub(a, b)
+	return Vector3.new(a.X - b.X, a.Y - b.Y, a.Z - b.Z)
+end
+function vector.__mul(a, n)
+	return Vector3.new(a.X * n, a.Y * n, a.Z * n)
+end
+function vector.__div(a, n)
+	return Vector3.new(a.X / n, a.Y / n, a.Z / n)
+end
+vector.__index = {
+	Lerp = function(a, b, t) return a + (b - a) * t end,
+}
+
+local CFrame = {}
+local frame = {}
+function CFrame.new(x, y, z)
+	return setmetatable({ Position = if type(x) == "table" then x else Vector3.new(x or 0, y or 0, z or 0) }, frame)
+end
+function frame.__mul(a, b)
+	return CFrame.new(a.Position + b.Position)
+end
+function frame.__add(a, b)
+	return CFrame.new(a.Position + b)
+end
+frame.__index = {
+	PointToWorldSpace = function(origin, point) return origin.Position + point end,
+	PointToObjectSpace = function(origin, point) return point - origin.Position end,
+}
+function CFrame.Angles() return CFrame.new() end
+function CFrame.lookAt(point) return CFrame.new(point) end
+
+local function enumValues(words)
+	local values = {}
+	for word in string.gmatch(words, "%S+") do values[word] = word end
+	return setmetatable(values, {
+		__index = function(_, name) error("Unexpected test enum value " .. name) end,
+	})
+end
+
+local function runtime()
+	local instances = {}
+	local function create(className)
+		local instance = setmetatable({ ClassName = className, Name = className, Enabled = true }, {
+			__index = function(parent, name)
+				if name == "Destroy" then
+					return function() parent.Parent = nil end
+				end
+				for _, child in instances do
+					if rawget(child, "Parent") == parent and child.Name == name then return child end
+				end
+			end,
+		})
+		table.insert(instances, instance)
+		return instance
+	end
+	local clock = 20
+	local listeners = {}
+	local playing = {}
+	local activePlayer = { UserId = 1, DisplayName = "Carrier", Character = {} }
+	local root = { Position = Vector3.new(860, 118, -25), CFrame = CFrame.new(860, 118, -25) }
+	function activePlayer.Character:FindFirstChild(name)
+		if name == "HumanoidRootPart" then return root end
+	end
+	local services = {
+		Players = { GetPlayers = function() return { activePlayer } end },
+		RunService = { Heartbeat = {
+			Connect = function(_, callback)
+				listeners[callback] = true
+				return { Disconnect = function() listeners[callback] = nil end }
+			end,
+		} },
+		TweenService = {
+			Create = function(_, part, _, goal)
+				assert(part.Anchored and goal.CFrame)
+				local token = {}
+				return {
+					Play = function() playing[token] = true end,
+					Cancel = function() playing[token] = nil end,
+					Destroy = function() assert(not playing[token], "Tween destroyed without cancellation") end,
+				}
+			end,
+		},
+	}
+	local env = {
+		Instance = { new = create },
+		CFrame = CFrame,
+		Vector3 = Vector3,
+		Color3 = { fromRGB = Vector3.new },
+		UDim = { new = function(...) return { ... } end },
+		UDim2 = { fromOffset = function(...) return { ... } end, fromScale = function(...) return { ... } end },
+		TweenInfo = { new = function(...) return { ... } end },
+		Enum = {
+			Material = enumValues("Basalt CeramicTiles Cobblestone Concrete DiamondPlate Fabric ForceField Glass Grass Marble Metal Neon Rubber Slate SmoothPlastic Wood WoodPlanks"),
+			PartType = enumValues("Block Ball Cylinder"),
+			SurfaceType = enumValues("Smooth"),
+			SurfaceGuiSizingMode = enumValues("PixelsPerStud"),
+			NormalId = enumValues("Back Front Left Right"),
+			Font = enumValues("GothamBold"),
+			EasingStyle = enumValues("Sine"),
+			EasingDirection = enumValues("InOut"),
+		},
+		game = { GetService = function(_, name) return assert(services[name], name) end },
+		os = { clock = function() return clock end },
+		script = { Parent = setmetatable({}, { __index = function(_, key) return key end }) },
+	}
+	local cache = {}
+	function env.require(name)
+		if not cache[name] then
+			cache[name] = assert(factories[name], name)(env)
+		end
+		return cache[name]
+	end
+	local function advance(seconds)
+		clock += seconds
+		for callback in listeners do callback() end
+	end
+	return {
+		floors = env.require("Floors"),
+		instances = instances,
+		create = create,
+		advance = advance,
+		root = root,
+		player = activePlayer,
+		assertClean = function()
+			assert(not next(listeners), "A heartbeat callback survived cleanup")
+			assert(not next(playing), "A tween survived cleanup")
+		end,
+	}
+end
+
+local function mission(id, flags, teamSize)
+	local mock = runtime()
+	local actions = {}
+	local cleanups = {}
+	local parent = mock.create("Folder")
+	local progress, total, done = 0, 0, false
+	local discoveries = {}
+	local origin = Vector3.new(860, 115, 0)
+	local members = { mock.player }
+	for i = 2, teamSize or 1 do
+		members[i] = { UserId = i, DisplayName = "Crew" .. i, Character = {}, root = { Position = Vector3.new(860, 118, -85), CFrame = CFrame.new(860, 118, -85) } }
+	end
+	local selectedPlayer = mock.player
+	local reported
+	local result = mock.floors.Build(id, {
+		parent = parent,
+		origin = origin,
+		flags = flags or {},
+		active = function(player) return not done and (player == nil or table.find(members, player) ~= nil) end,
+		teamSize = function() return #members end,
+		members = function() return members end,
+		root = function(player) return if player == mock.player then mock.root else player.root end,
+		status = function(message) assert(type(message) == "string") end,
+		report = function(report) reported = report end,
+		prompt = function(part, _, objectText, callback, range)
+			assert(part.Anchored and part.Parent.Parent == parent, "Prompt target must be anchored on this map")
+			assert(range == nil or (range > 0 and range <= 10), "Unexpected prompt range")
+			assert(not actions[objectText], "Duplicate prompt label " .. objectText)
+			local prompt = { Enabled = true }
+			actions[objectText] = { prompt = prompt, callback = callback }
+			return prompt
+		end,
+		progress = function(current, steps, hint)
+			assert(current >= 0 and current <= steps and steps > 0 and type(hint) == "string", "Invalid progress update")
+			progress, total = current, steps
+		end,
+		complete = function(message)
+			assert(not done and progress == total and type(message) == "string", "Invalid completion")
+			done = true
+		end,
+		discover = function(player, name, message)
+			assert(player == mock.player and type(message) == "string", "Invalid discovery")
+			discoveries[name] = true
+		end,
+		notice = function(message) assert(type(message) == "string") end,
+		addCleanup = function(cleanup) table.insert(cleanups, cleanup) end,
+		recover = function() error("Unexpected fallback recovery") end,
+		bump = function(_, velocity) mock.lastBump = velocity end,
+	})
+	equal(result.model.Parent, parent, "model parent")
+	equal(result.entry.Position.Y, origin.Y + 3.1, "entry height")
+	assert(result.voidY < origin.Y)
+	return {
+		trigger = function(...)
+			for _, name in { ... } do
+				local action = assert(actions[name], "Missing action " .. name)
+				assert(action.prompt.Enabled, "Disabled action " .. name)
+				action.callback(selectedPlayer, action.prompt)
+			end
+		end,
+		check = function(expected) equal(progress, expected, id .. " progress") end,
+		select = function(index) selectedPlayer = members[index] end,
+		leave = function(index) table.remove(members, index) end,
+		respawn = function() mock.player.Character = {} end,
+		report = function() return reported or result.report() end,
+		availability = function(name, expected)
+			local action = actions[name]
+			equal(action and action.prompt.Enabled, expected, name .. " enabled")
+		end,
+		found = function(secret) assert(discoveries[secret], "Missing discovery " .. secret) end,
+		advance = mock.advance,
+		gravity = result.gravity,
+		checkSweep = function()
+			-- Run fixed small steps so the production cycle and collision checks advance together.
+			for _ = 1, 160 do mock.advance(0.1) end
+			for _, instance in mock.instances do
+				if instance.Name == "Automated floor sweep" then
+					for _ = 1, 180 do
+						mock.root.Position = instance.CFrame.Position
+						mock.root.CFrame = instance.CFrame
+						mock.advance(0.1)
+						if mock.lastBump then break end
+					end
+					assert(mock.lastBump and mock.lastBump.Magnitude > 0, "Sweep did not knock back player")
+					return
+				end
+			end
+			error("No sweep was built")
+		end,
+		close = function(expectedDone)
+			equal(done, expectedDone, id .. " completed")
+			for _, cleanup in cleanups do cleanup() end
+			mock.assertClean()
+		end,
+	}
+end
+
+local market = mission("market")
+market.trigger("Elevator power coupler")
+market.check(0)
+market.trigger("Energy cell 2", "Elevator power coupler")
+market.check(0) -- Docks are locked until onboarding is complete.
+market.trigger("Energy cell 1", "Elevator power coupler", "Misprinted label")
+market.availability("Energy cell 1", false)
+market.found("market_origin")
+market.trigger("Energy cell 2", "Energy cell 3") -- Cannot carry two.
+market.checkSweep() -- Collision must release the owned cargo.
+market.trigger("Elevator power coupler")
+market.check(1)
+market.trigger("Energy cell 2", "Elevator power coupler", "Energy cell 3", "Elevator power coupler")
+assert(market.report().hits > 0 and not market.report().ranked)
+market.close(true)
+
+local crew = mission("market", {}, 4)
+crew.trigger("Energy cell 1", "Elevator power coupler", "Energy cell 2")
+crew.select(2)
+crew.trigger("Elevator power coupler")
+crew.check(1) -- Another player cannot remotely install the carrier's cargo.
+crew.trigger("Energy cell 3")
+crew.select(3)
+crew.trigger("Sweep safety brake")
+crew.select(4)
+crew.trigger("Stock landing switch")
+crew.select(1)
+crew.trigger("Stock relay dock")
+crew.select(3)
+crew.trigger("Energy cell 2", "Coupler relay dock")
+crew.select(4)
+crew.trigger("Energy cell 2", "Elevator power coupler")
+crew.leave(2) -- Second carrier disconnects with the final cell.
+crew.advance(0.2)
+crew.select(1)
+crew.trigger("Energy cell 3", "Elevator power coupler")
+crew.close(true)
+
+local respawned = mission("market", {}, 2)
+respawned.trigger("Energy cell 1")
+respawned.respawn()
+respawned.advance(0.2)
+respawned.trigger("Elevator power coupler")
+respawned.check(0)
+respawned.trigger("Energy cell 1", "Elevator power coupler")
+assert(not respawned.report().success)
+respawned.close(false)
+
+local diner = mission("diner")
+equal(diner.gravity, 78, "diner gravity target")
+diner.trigger("Tomato station")
+diner.check(0)
+diner.trigger("Tomato", "Star toast", "Moon lime", "Malfunctioning terminal")
+diner.found("diner_signal")
+diner.trigger("Moon lime station", "Star toast station", "Tomato station")
+diner.close(true)
+local servicedDiner = mission("diner", { repair = true, artifact = true })
+servicedDiner.availability("Tomato", nil)
+servicedDiner.trigger("Tomato station", "Artifact socket")
+servicedDiner.check(1)
+servicedDiner.found("archive_cache")
+servicedDiner.close(false)
+
+local castle = mission("castle", { rescue = true })
+castle.trigger("Moon")
+castle.check(1)
+castle.trigger("Crown")
+castle.check(0)
+castle.trigger("Crown shard", "Moon", "Comet", "Crown")
+castle.found("castle_relic")
+castle.close(true)
+
+local arcade = mission("arcade", { repair = true, artifact = true })
+arcade.check(1)
+arcade.trigger("Diamond panel 2")
+arcade.check(2)
+arcade.advance(40)
+arcade.check(1)
+arcade.availability("Diamond panel 1", false)
+arcade.availability("Diamond panel 2", true)
+arcade.trigger("No high scores", "Artifact reader", "Diamond panel 3", "Diamond panel 2")
+arcade.found("arcade_archivist")
+arcade.found("archive_cache")
+arcade.close(true)
+
+local moon = mission("moon", { overclock = true })
+equal(moon.gravity, 63, "moon gravity target")
+moon.trigger("Selene transmitter", "Overclock valve")
+moon.check(0)
+moon.trigger("Fuse pack", "Signal relay", "Fuse pack socket", "Signal relay socket")
+moon.check(2)
+moon.trigger("Flight recorder", "Overclock valve", "Selene transmitter")
+moon.found("moon_echo")
+moon.trigger("Selene transmitter", "Transmission console")
+moon.check(3)
+moon.advance(1)
+moon.trigger("Selene transmitter")
+moon.advance(9)
+moon.trigger("Transmission console")
+moon.check(3)
+moon.trigger("Gain control")
+moon.advance(0.75)
+moon.trigger("Selene transmitter", "Transmission console")
+moon.close(true)
+local servicedMoon = mission("moon", { repair = true })
+servicedMoon.check(1)
+servicedMoon.availability("Fuse pack", nil)
+servicedMoon.trigger("Signal relay", "Signal relay socket", "Selene transmitter")
+servicedMoon.advance(1)
+servicedMoon.trigger("Selene transmitter", "Transmission console")
+servicedMoon.close(true)
+
+local crewMoon = mission("moon", { repair = true }, 4)
+crewMoon.trigger("Signal relay", "Signal relay socket", "Selene transmitter")
+crewMoon.advance(1)
+crewMoon.trigger("Selene transmitter")
+crewMoon.advance(4.1)
+crewMoon.trigger("Transmission console")
+crewMoon.check(2)
+crewMoon.advance(1.9)
+crewMoon.trigger("Selene transmitter", "Transmission console")
+crewMoon.close(true)
+
+local garden = mission("garden")
+garden.trigger("Forgotten Garden")
+garden.check(0)
+garden.trigger("Garden water gate", "Forgotten Garden")
+garden.close(true)
+local rescuedGarden = mission("garden", { rescue = true })
+rescuedGarden.availability("Garden water gate", nil)
+rescuedGarden.trigger("Rescued Glimmer", "Forgotten Garden")
+rescuedGarden.close(true)
+
+local vault = mission("vault", { artifact = true })
+vault.availability("The Missing Shelf", false)
+vault.trigger("Catalog 1891", "Catalog 2203", "Catalog 2046")
+vault.availability("The Missing Shelf", false)
+vault.trigger("Catalog 1891", "Catalog 2046", "Catalog 2203", "The Missing Shelf", "Collector's Vault")
+vault.found("vault_index")
+vault.close(true)
+local lockedVault = mission("vault")
+lockedVault.availability("The Missing Shelf", nil)
+lockedVault.trigger("Collector's Vault")
+lockedVault.close(true)
+
+local broken = mission("broken", { overclock = true })
+broken.trigger("Core restart")
+broken.check(0)
+broken.trigger("Port breaker", "Starboard relay", "Overclock valve", "Core restart")
+broken.close(true)
+local servicedEngine = mission("broken", { repair = true })
+servicedEngine.availability("Port breaker", nil)
+servicedEngine.check(1)
+servicedEngine.trigger("Starboard relay", "Core restart")
+servicedEngine.close(true)
+
+print("Floor smoke passed: five missions, three endings, recovery hazard, timer reset, branch modifiers, discoveries, cleanup")
+
+
+
+===== END FILE: tests/Floors.smoke.luau =====
+
+===== BEGIN FILE: tests/Interface.smoke.luau =====
+-- Exercises the real interface logic without a Studio renderer.
+local function signal()
+	local callbacks = {}
+	return {
+		Connect = function(_, callback)
+			table.insert(callbacks, callback)
+			return { Disconnect = function() end }
+		end,
+		Fire = function(_, ...)
+			for _, callback in callbacks do
+				callback(...)
+			end
+		end,
+	}
+end
+
+local function vector2(x, y)
+	return { X = x, Y = y }
+end
+
+local function udim(scale, offset)
+	return { Scale = scale or 0, Offset = offset or 0 }
+end
+
+local function udim2(sx, ox, sy, oy)
+	return { X = udim(sx, ox), Y = udim(sy, oy) }
+end
+
+local function color()
+	return { Lerp = color }
+end
+
+local enum = setmetatable({}, {
+	__index = function(self, key)
+		local group = setmetatable({}, {
+			__index = function(groupTable, name)
+				local item = { Name = name }
+				groupTable[name] = item
+				return item
+			end,
+		})
+		self[key] = group
+		return group
+	end,
+})
+
+local instances = {}
+local function instance(class)
+	local properties = {}
+	local object = {
+		Name = class,
+		ClassName = class,
+		Visible = true,
+		Activated = signal(),
+		AbsoluteSize = vector2(1280, 720),
+		CanvasPosition = vector2(0, 0),
+	}
+	function object:IsA(target)
+		return self.ClassName == target or (target == "GuiButton" and self.ClassName == "TextButton")
+	end
+	function object:GetPropertyChangedSignal(name)
+		properties[name] = properties[name] or signal()
+		return properties[name]
+	end
+	function object:GetChildren()
+		local children = {}
+		for _, candidate in instances do
+			if candidate.Parent == self then
+				table.insert(children, candidate)
+			end
+		end
+		return children
+	end
+	function object:FindFirstChild(name, recursive)
+		for _, child in self:GetChildren() do
+			if child.Name == name then return child end
+			if recursive then
+				local nested = child:FindFirstChild(name, true)
+				if nested then return nested end
+			end
+		end
+		return nil
+	end
+	function object:FindFirstChildOfClass(target)
+		for _, child in self:GetChildren() do
+			if child.ClassName == target then return child end
+		end
+		return nil
+	end
+	function object:IsDescendantOf(target)
+		local ancestor = self.Parent
+		while ancestor do
+			if ancestor == target then return true end
+			ancestor = ancestor.Parent
+		end
+		return false
+	end
+	function object:Destroy()
+		for _, child in self:GetChildren() do child:Destroy() end
+		self.Parent = nil
+	end
+	table.insert(instances, object)
+	return object
+end
+
+local sent, bindings = {}, {}
+local events = { State = { OnClientEvent = signal() }, Profile = { OnClientEvent = signal() }, Notice = { OnClientEvent = signal() } }
+events.Action = { FireServer = function(_, ...) table.insert(sent, { ... }) end }
+events.WaitForChild = function(self, name) return assert(self[name], name) end
+local modules = { WaitForChild = function(_, name) return name end }
+local playerGui = instance("PlayerGui")
+local guiService = {}
+local input = { TouchEnabled = false, GetLastInputType = function() return enum.UserInputType.Gamepad1 end }
+local startedPreview
+local services = {
+	Players = { LocalPlayer = { WaitForChild = function() return playerGui end } },
+	ReplicatedStorage = { WaitForChild = function(_, name) return if name == "Shared" then modules else events end },
+	RunService = { Heartbeat = signal() },
+	Workspace = { GetServerTimeNow = function() return 120 end },
+	SoundService = { FindFirstChild = function() return nil end },
+	GuiService = guiService,
+	UserInputService = input,
+	ContextActionService = { BindAction = function(_, name, callback) bindings[name] = callback end },
+	TweenService = {
+		Create = function(_, object, _, props)
+			return {
+				Play = function()
+					for key, value in props do object[key] = value end
+				end,
+				Cancel = function() end,
+			}
+		end,
+	},
+	MarketplaceService = {},
+}
+local cache = {
+	Visuals = {
+		start = function() return function() end end,
+		preview = function(_, item)
+			startedPreview = item.id
+			return { Disconnect = function() end }
+		end,
+	},
+}
+local env = {
+	game = { GetService = function(_, name) return assert(services[name], name) end },
+	script = { Parent = modules },
+	Enum = enum,
+	Instance = { new = instance },
+	Vector2 = { new = vector2, zero = vector2(0, 0) },
+	Color3 = { new = color, fromRGB = color },
+	ColorSequence = { new = function() end },
+	UDim = { new = udim },
+	UDim2 = {
+		new = udim2,
+		fromOffset = function(x, y) return udim2(0, x, 0, y) end,
+		fromScale = function(x, y) return udim2(x, 0, y, 0) end,
+	},
+	TweenInfo = { new = function() end },
+	task = { defer = function(callback) callback() end, delay = function() end },
+}
+env.require = function(name)
+	if not cache[name] then cache[name] = assert(factories[name], name)(env) end
+	return cache[name]
+end
+factories.Client(env)
+
+local function find(parent, name)
+	return assert(parent:FindFirstChild(name, true), "Missing " .. name)
+end
+
+local function findText(parent, label)
+	for _, object in instances do
+		if object.Text == label and object:IsDescendantOf(parent) then
+			return object
+		end
+	end
+	error("Missing text " .. label)
+end
+
+local function lastAction(action, id)
+	local message = sent[#sent]
+	assert(message[1] == action and message[2] == id, "Unexpected client action")
+end
+
+local function update(state)
+	events.State.OnClientEvent:Fire(state)
+end
+
+local safe = find(playerGui, "Safe Canvas")
+local plaque, dial = find(safe, "Objective Plaque"), find(safe, "Time Dial")
+local rail = find(safe, "Terminal Shortcuts")
+local vote = find(safe, "Memory Vote Dock")
+local arrival = find(safe, "Destination Ticket")
+local panel = find(safe, "Archive Panel")
+lastAction("sync")
+assert(rail.Visible and plaque.Size.X.Offset <= 366)
+safe.AbsoluteSize = vector2(360, 740)
+input.TouchEnabled = true
+safe:GetPropertyChangedSignal("AbsoluteSize"):Fire()
+assert(not rail.Visible and plaque.Size.X.Offset + dial.Size.X.Offset < 360)
+local controls = find(safe, "Context Controls")
+update({ phase = "Mission", title = "Zero-G Diner", objective = "Collect ingredients and deliver them", participating = true, floorNumber = "002", floorIndex = 4, floorCount = 4, current = 1, total = 3, deadline = 151 })
+assert(arrival.Visible and findText(arrival, "Zero-G Diner") and findText(arrival, "NOW ARRIVING  /  002"))
+assert(not find(controls, "Board").Visible and find(controls, "Menu").Visible)
+assert(dial.Visible and not vote.Visible)
+update({ phase = "Ending", title = "Collector's Vault", participating = true, floorIndex = 4, floorCount = 4 })
+assert(findText(plaque, "FINAL DESTINATION"))
+
+local voteState = {
+	phase = "Vote", participating = true, deadline = 134,
+	choices = {
+		{ id = "rescue", label = "Rescue the creature", description = "Help it stabilize the crossing", theme = "compassion" },
+		{ id = "shortcut", label = "Take the service route", description = "Skip the next crossing", theme = "risk" },
+	},
+}
+update(voteState)
+assert(not arrival.Visible)
+assert(vote.Visible and not dial.Visible and not panel.Parent.Visible)
+find(vote, "rescue").Activated:Fire()
+lastAction("vote", "rescue")
+voteState.myVote = "rescue"
+update(voteState)
+assert(find(find(vote, "rescue"), "Entry Arrow").Text == "✓")
+find(controls, "Board").Activated:Fire()
+assert(guiService.SelectedObject.Name == "rescue")
+bindings.ElevatorMenuBack(nil, enum.UserInputState.Begin)
+assert(guiService.SelectedObject == nil)
+
+update({
+	phase = "Results", participating = true,
+	summary = {
+		ending = "vault", endingSuccess = true, tokens = 188,
+		floors = { { name = "The Moon Station", success = true } },
+		choices = { { label = "Rescue the creature", theme = "compassion" } },
+	},
+})
+assert(not vote.Visible and dial.Visible and panel.Parent.Visible)
+assert(not panel:FindFirstChild("01  /  The Moon Station", true))
+find(panel, "Route details").Activated:Fire()
+assert(find(panel, "01  /  The Moon Station"))
+find(panel, "Memory details").Activated:Fire()
+assert(find(panel, "Rescue the creature"))
+find(panel, "Board the next journey").Activated:Fire()
+lastAction("ready")
+assert(not panel.Parent.Visible)
+
+events.Notice.OnClientEvent:Fire("@boutique")
+lastAction("shop")
+find(panel, "Spark Runner").Activated:Fire()
+lastAction("preview", "sparkRunner")
+assert(startedPreview == "sparkRunner")
+find(panel, "Close").Activated:Fire()
+find(controls, "Menu").Activated:Fire()
+find(panel, "Journal").Activated:Fire()
+assert(find(panel, "Routes"))
+find(panel, "Discoveries").Activated:Fire()
+assert(findText(panel, "Sealed journal page"))
+find(panel, "Collection").Activated:Fire()
+assert(find(panel, "No records yet"))
+find(panel, "Close").Activated:Fire()
+events.Notice.OnClientEvent:Fire("@showroom")
+find(panel, "Your personal cabin").Activated:Fire()
+lastAction("showroom", "enter")
+
+print("Interface navigation, responsive geometry, vote and result smoke checks passed (mock services).")
+
+===== END FILE: tests/Interface.smoke.luau =====
+
+===== BEGIN FILE: tests/Journey.smoke.luau =====
+local time = 100
+local members, instances, payloads = {}, {}, {}
+local floorPrompts, floorBuilds, missionRewards, journeyRewards, cleanup = {}, {}, {}, {}, {}
+
+local function signal()
+	local listener
+	return {
+		Connect = function(_, callback)
+			listener = callback
+			return { Disconnect = function() listener = nil end }
+		end,
+		Fire = function(_, ...)
+			if listener then listener(...) end
+		end,
+	}
+end
+
+local function vector(x, y, z)
+	return { X = x, Y = y, Z = z }
+end
+
+local function frame(x, y, z)
+	local mt
+	mt = {
+		__mul = function(a, b)
+			local first, second = a.Position, b.Position
+			return frame(first.X + second.X, first.Y + second.Y, first.Z + second.Z)
+		end,
+	}
+	return setmetatable({ Position = vector(x, y, z), typeName = "CFrame" }, mt)
+end
+
+local vec = {}
+function vec.__sub(a, b)
+	local x, y, z = a.X - b.X, a.Y - b.Y, a.Z - b.Z
+	return { Magnitude = math.sqrt(x * x + y * y + z * z) }
+end
+local function position(x, y, z)
+	return setmetatable(vector(x, y, z), vec)
+end
+
+local workspace = { Gravity = 196.2, GetServerTimeNow = function() return time end }
+local players = {
+	PlayerAdded = signal(), PlayerRemoving = signal(),
+	GetPlayers = function() return table.clone(members) end,
+}
+local function object(class)
+	local result = { ClassName = class, Enabled = true, Triggered = signal(), OnServerEvent = signal() }
+	function result:IsA(name) return self.ClassName == name end
+	function result:GetDescendants()
+		local found = {}
+		for _, item in instances do if item:IsDescendantOf(self) then table.insert(found, item) end end
+		return found
+	end
+	function result:FireClient(player, message)
+		if self.Name == "State" then payloads[player] = message end
+	end
+	function result:IsDescendantOf(parent)
+		local ancestor = self.Parent
+		while ancestor do
+			if ancestor == parent then return true end
+			ancestor = ancestor.Parent
+		end
+		return false
+	end
+	function result:ClearAllChildren()
+		for _, item in instances do
+			if item.Parent == self then item.Parent = nil end
+		end
+	end
+	table.insert(instances, result)
+	return result
+end
+
+local function newPlayer(id)
+	local root = { Position = position(0, 0, 0), IsA = function() return true end, FindFirstChild = function() return nil end }
+	local humanoid = { Health = 100 }
+	local character = {
+		scale = 1,
+		GetAttribute = function(self, key) return self[key] end,
+		SetAttribute = function(self, key, value) self[key] = value end,
+		GetScale = function(self) return self.scale end,
+		ScaleTo = function(self, scale) self.scale = scale end,
+		FindFirstChild = function() return root end,
+		FindFirstChildOfClass = function() return humanoid end,
+		WaitForChild = function() return root end,
+		PivotTo = function(_, target)
+			local p = target.Position
+			root.Position = position(p.X, p.Y, p.Z)
+		end,
+	}
+	return {
+		UserId = id, Parent = players, Character = character, CharacterAdded = signal(), root = root,
+		SetAttribute = function(self, key, value) self[key] = value end,
+	}
+end
+
+local a, b = newPlayer(10), newPlayer(20)
+members[1] = a
+Config.LobbySeconds, Config.TravelSeconds, Config.VoteSeconds, Config.ReturnSeconds, Config.ResultsSeconds = 2, 1.2, 1.2, 1.2, 2
+Config.Studio.ForceFloors = { "market", "diner", "castle", "moon" }
+Config.Floors.diner.seconds = 2.5
+local modules = {
+	Config = Config,
+	JourneyRules = Rules,
+	Catalog = { ById = {} },
+	Profiles = {
+		Init = function() end,
+		Snapshot = function() return {} end,
+		DiscoverFloor = function() return 4 end,
+		CompleteFloor = function(player, id)
+			table.insert(missionRewards, { player, id })
+			return 22
+		end,
+		FinishJourney = function(player, id)
+			table.insert(journeyRewards, { player, id })
+			return 30
+		end,
+	},
+	World = {
+		Create = function(parent)
+			local station = { spawn = frame(0, 3, 20), cabin = frame(0, 3, -20) }
+			for _, id in { "boutique", "showroom", "vip", "call" } do
+				station[id] = object("Part")
+				station[id].Parent = parent
+			end
+			station.display, station.doors, station.memory = function() end, function() end, function() end
+			return station
+		end,
+	},
+	Social = {
+		Create = function()
+			return {
+				Available = function() return true end, State = function() return false, nil, {}, {} end,
+				Respawn = function() return false end, Remove = function() end,
+			}
+		end,
+	},
+	Floors = {
+		Build = function(id, ctx)
+			floorBuilds[id] = ctx.flags
+			local model = object("Model")
+			model.Parent = ctx.parent
+			local target = object("Part")
+			target.Parent = model
+			target.Position = position(860, 118, -30)
+			ctx.addCleanup(function() cleanup[id] = true end)
+			ctx.progress(0, 1, "Find the switch")
+			floorPrompts[id] = ctx.prompt(target, "Finish", id, function()
+				ctx.progress(1, 1, "Completed")
+				ctx.complete("Done")
+			end)
+			return { model = model, entry = frame(860, 118, 3), voidY = 100 }
+		end,
+	},
+}
+local services = {
+	ServerStorage = { FindFirstChild = function() return nil end },
+	Players = players,
+	ReplicatedStorage = { WaitForChild = function() return { Config = "Config", Catalog = "Catalog" } end },
+	RunService = { IsStudio = function() return true end },
+	HttpService = { GenerateGUID = function() return "run-" .. tostring(time) end },
+	AnalyticsService = {},
+}
+local env = {
+	game = { GetService = function(_, name) return services[name] end },
+	workspace = workspace,
+	script = { Parent = setmetatable({}, { __index = function(_, key) return key end }) },
+	require = function(name) return assert(modules[name], name) end,
+	Enum = { AnalyticsCustomFieldKeys = { CustomField01 = { Name = "1" }, CustomField02 = { Name = "2" }, CustomField03 = { Name = "3" } } },
+	warn = function(...) error(table.concat({ ... }, " ")) end,
+	task = { wait = coroutine.yield, defer = function(fn, ...) fn(...) end },
+	Instance = { new = object },
+	Random = { new = function() return { NextNumber = function() return 0 end } end },
+	Vector3 = { new = position, zero = position(0, 0, 0) },
+	CFrame = { new = frame },
+	typeof = function(value) return if type(value) == "table" then value.typeName or "table" else type(value) end,
+	os = { clock = function() return time end },
+}
+
+local thread = coroutine.create(runMain)
+local ok, message = coroutine.resume(thread, env)
+assert(ok, message)
+local action
+for _, item in instances do
+	if item.Name == "Action" then action = item.OnServerEvent end
+end
+assert(action and payloads[a].phase == "Lobby")
+
+local function untilState(phase, id)
+	for _ = 1, 3000 do
+		local data = payloads[a]
+		if data.phase == phase and (not id or data.floorId == id) then return data end
+		time += 0.2
+		local running, problem = coroutine.resume(thread)
+		assert(running, problem)
+	end
+	error("Timed out waiting for " .. phase .. " " .. tostring(id))
+end
+
+local function finish(id)
+	a.root.Position = position(860, 118, -30)
+	floorPrompts[id].Triggered:Fire(a)
+	assert(untilState("Return").success)
+	action:Fire(a, "return")
+end
+
+untilState("Travel", "market")
+table.insert(members, b)
+players.PlayerAdded:Fire(b)
+assert(not payloads[b].participating and payloads[b].ready)
+untilState("Mission", "market")
+assert(a.ElevatorVisualScene == "market" and b.ElevatorVisualScene == "terminal", "Scene follows the player, not the server-wide phase")
+b.root.Position = position(860, 118, -30)
+floorPrompts.market.Triggered:Fire(b)
+floorPrompts.market.Triggered:Fire(a)
+assert(payloads[a].current == 0, "Late and distant players cannot complete a mission")
+finish("market")
+assert(a.ElevatorVisualScene == "terminal", "Early recall restores the terminal scene")
+untilState("Vote")
+action:Fire(a, "vote", "invalid")
+assert(payloads[a].myVote == nil)
+time += 0.3
+action:Fire(a, "vote", "shortcut")
+assert(payloads[a].myVote == "shortcut")
+untilState("Mission", "diner")
+assert(floorBuilds.diner.shortcut and cleanup.market)
+assert(not untilState("Return").success, "A timed-out floor returns the team")
+untilState("Vote")
+action:Fire(a, "vote", "artifact")
+untilState("Mission", "castle")
+assert(floorBuilds.castle.artifact)
+finish("castle")
+untilState("Vote")
+action:Fire(a, "vote", "repair")
+untilState("Mission", "moon")
+assert(floorBuilds.moon.repair)
+finish("moon")
+untilState("Ending", "vault")
+finish("vault")
+local report = untilState("Results").summary
+assert(report.endingSuccess and #report.floors == 4 and #report.choices == 3 and report.tokens == 112)
+assert(#missionRewards == 3 and #journeyRewards == 1 and journeyRewards[1][2] == "vault")
+assert(payloads[b].summary == nil and cleanup.vault)
+
+untilState("Lobby")
+untilState("Mission", "market")
+assert(payloads[b].participating, "A late player can board the next journey")
+table.remove(members, 2)
+b.Parent = nil
+players.PlayerRemoving:Fire(b)
+assert(payloads[a].playerCount == 1)
+finish("market")
+untilState("Vote")
+table.remove(members, 1)
+a.Parent = nil
+players.PlayerRemoving:Fire(a)
+for _ = 1, 20 do
+	time += 0.2
+	local running, problem = coroutine.resume(thread)
+	assert(running, problem)
+end
+a.Parent = players
+members[1] = a
+players.PlayerAdded:Fire(a)
+assert(payloads[a].phase == "Lobby" and not payloads[a].participating, "An abandoned journey resets")
+
+print("Journey lifecycle passed (mock services).")
+
+===== END FILE: tests/Journey.smoke.luau =====
+
+===== BEGIN FILE: tests/JourneyRules.spec.luau =====
+local Config = require("../src/shared/Config")
+local Rules = require("../src/server/JourneyRules")
+
+local function check(actual, expected, description)
+	assert(actual == expected, description .. " expected " .. tostring(expected) .. ", got " .. tostring(actual))
+end
+
+local function noJitter()
+	return 0
+end
+
+local function select(played, recent, flags, count)
+	return Rules.SelectFloor(Config, played, recent, flags, count, noJitter)
+end
+
+check(select({}, {}, {}, 1), "market", "The initial difficulty favors the supermarket")
+check(select({ "market" }, {}, { rescue = true }, 1), "castle", "A rescue favors a crossing")
+check(select({ "market", "castle" }, {}, { artifact = true }, 1), "moon", "An artifact favors a later interaction")
+check(select({ "market", "diner", "castle" }, {}, { repair = true }, 8), "moon", "Repair favors equipment")
+check(select(Config.FloorOrder, {}, {}, 1), nil, "All floors exhausted")
+
+local played = {}
+for _ = 1, Config.FloorCount do
+	local id = select(played, { "market", "castle" }, {}, 8)
+	assert(Config.Floors[id] and not table.find(played, id), "A journey cannot repeat a floor")
+	table.insert(played, id)
+end
+
+local choices = Config.Votes[1].choices
+check(Rules.ResolveVote(choices, {}, { a = true }, "neutral").id, "rescue", "Abstention takes the first option")
+check(Rules.ResolveVote(choices, { a = "shortcut" }, { a = true }, "neutral").id, "shortcut", "Solo votes work")
+check(Rules.ResolveVote(choices, { a = "shortcut" }, { b = true }, "neutral").id, "rescue", "Disconnected votes are excluded")
+check(Rules.ResolveVote(choices, { a = "rescue", b = "shortcut" }, { a = true, b = true }, "neutral").id, "rescue", "Neutral ties follow listed order")
+check(Rules.ResolveVote(choices, { a = "rescue", b = "shortcut" }, { a = true, b = true }, "risk").id, "shortcut", "Ties can follow current memory")
+
+check(Rules.Ending({ rescue = true, scan = true, repair = true }, 0), "garden", "Helpful route")
+check(Rules.Ending({ shortcut = true, artifact = true, repair = true }, 0), "vault", "Artifact route")
+check(Rules.Ending({ shortcut = true, scan = true, overclock = true }, 0), "broken", "Overclock route")
+check(Rules.Ending({ rescue = true, artifact = true, repair = true }, 1), "vault", "A discovery can unlock the vault")
+check(Rules.Ending({ rescue = true, artifact = true, repair = true }, 0), "garden", "The artifact route can require another discovery")
+
+assert(Rules.ArrivalEffect("castle", { { id = "rescue" }, { id = "artifact" } }):find("artifact"))
+assert(Rules.ArrivalEffect("market", { { id = "rescue" }, { id = "artifact" } }):find("sweep carts"))
+assert(Rules.ArrivalEffect("market", { { id = "shortcut" } }) == nil)
+assert(Rules.ArrivalEffect("vault", { { id = "overclock" } }) == nil)
+
+print("Journey rules passed")
+
+===== END FILE: tests/JourneyRules.spec.luau =====
+
+===== BEGIN FILE: tests/Profiles.smoke.luau =====
+-- Executed by Test-Profiles.ps1. Services here are test doubles, with synthetic IDs.
+local function equal(actual, expected, label)
+	assert(actual == expected, label .. " expected " .. tostring(expected) .. ", got " .. tostring(actual))
+end
+
+local function signal()
+	local listeners = {}
+	return {
+		Connect = function(_, callback)
+			table.insert(listeners, callback)
+		end,
+		Fire = function(_, ...)
+			for _, callback in listeners do
+				callback(...)
+			end
+		end,
+	}
+end
+
+local function drive(callback)
+	local thread = coroutine.create(callback)
+	for _ = 1, 100 do
+		local ok, result = coroutine.resume(thread)
+		assert(ok, debug.traceback(thread, tostring(result)))
+		if coroutine.status(thread) == "dead" then
+			return result
+		end
+	end
+	error("Mock coroutine did not complete")
+end
+
+local sequence = 0
+
+local function newServer(options)
+	local players = { PlayerAdded = signal(), PlayerRemoving = signal(), list = {} }
+	function players:GetPlayers()
+		return self.list
+	end
+	function players:GetPlayerByUserId(id)
+		for _, player in self.list do
+			if player.UserId == id then
+				return player
+			end
+		end
+	end
+	local store = options.store or { values = {}, metadata = {}, writes = 0 }
+	function store:UpdateAsync(key, transform)
+		if self.fail and not self.ambiguous then
+			error("Mock store is down")
+		end
+		local keyInfo = {
+			GetMetadata = function()
+				return self.metadata[key] or {}
+			end,
+		}
+		local newValue, _, metadata = transform(self.values[key], keyInfo)
+		if newValue then
+			self.writes += 1
+			self.values[key] = newValue
+			self.metadata[key] = metadata
+		end
+		if self.fail then
+			error("Mock write committed, but acknowledgement was lost")
+		end
+		return newValue
+	end
+	local platform = {
+		PromptGamePassPurchaseFinished = signal(),
+		PromptProductPurchaseFinished = signal(),
+		passes = {},
+		prompts = {},
+	}
+	function platform:UserOwnsGamePassAsync(userId, passId)
+		assert(userId == 100)
+		return self.passes[passId] == true
+	end
+	function platform:PromptGamePassPurchase(player, passId)
+		table.insert(self.prompts, { player, passId, "pass" })
+	end
+	function platform:PromptProductPurchase(player, productId)
+		table.insert(self.prompts, { player, productId, "bundle" })
+	end
+	local shared = { WaitForChild = function(_, name) return name end }
+	local services = {
+		Players = players,
+		MarketplaceService = platform,
+		RunService = { IsStudio = function() return options.studio == true end },
+		ReplicatedStorage = { WaitForChild = function() return shared end },
+		DataStoreService = {
+			GetDataStore = function()
+				if options.offline then error("Mock data store open failed") end
+				return store
+			end,
+		},
+		HttpService = {
+			GenerateGUID = function()
+				sequence += 1
+				return "mock-session-" .. tostring(sequence)
+			end,
+		},
+	}
+	local gameMock = {
+		CreatorId = 100,
+		CreatorType = "User",
+		PlaceId = 500,
+		GetService = function(_, name) return assert(services[name], name) end,
+		BindToClose = function() end,
+	}
+	local modules = {}
+	local warnings, notices = {}, {}
+	local environment = {
+		game = gameMock,
+		workspace = { GetServerTimeNow = function() return 100 end },
+		script = { Parent = { ProfileStore = "ProfileStore", Purchases = "Purchases", PurchasesConfig = "PurchasesConfig" } },
+		require = function(name) return assert(modules[name], name) end,
+		Enum = { CreatorType = { User = "User" }, ProductPurchaseDecision = { PurchaseGranted = "Granted", NotProcessedYet = "Waiting" } },
+		Color3 = { fromRGB = function(r, g, b) return { r, g, b } end },
+		warn = function(...) table.insert(warnings, { ... }) end,
+		task = {
+			wait = coroutine.yield,
+			spawn = function(callback, ...)
+				local thread = coroutine.create(callback)
+				local ok, message = coroutine.resume(thread, ...)
+				assert(ok, debug.traceback(thread, tostring(message)))
+				-- Periodic jobs remain suspended in this deterministic mock.
+			end,
+		},
+	}
+	for _, name in { "Config", "Catalog", "ProfileStore", "PurchasesConfig", "Purchases", "Profiles" } do
+		modules[name] = factories[name](environment)
+		if name == "PurchasesConfig" and options.configure then
+			options.configure(modules[name])
+		end
+	end
+	local profiles = modules.Profiles
+	profiles.Init(function() end, function(_, message) table.insert(notices, message) end)
+	local player = { UserId = 100, attributes = {}, SetAttribute = function(self, key, value) self.attributes[key] = value end }
+	local function join()
+		player.Parent = players
+		table.insert(players.list, player)
+		drive(function() players.PlayerAdded:Fire(player) end)
+	end
+	local function leave()
+		drive(function() players.PlayerRemoving:Fire(player) end)
+		player.Parent = nil
+		table.clear(players.list)
+	end
+	return profiles, player, join, leave, store, platform
+end
+
+local function economy()
+	local profiles, player, join, _, store = newServer({ studio = true })
+	join()
+	equal(profiles.Snapshot(player).status, "studio", "Studio data status")
+	equal(profiles.Snapshot(player).canBuy, false, "Studio prompt gate")
+	equal(profiles.Handle(player, "buy", "sparkRunner"), false, "Studio prompt rejection")
+	equal(profiles.DiscoverFloor(player, "market"), 4, "first floor discovery")
+	equal(profiles.DiscoverFloor(player, "market"), 0, "floor discovery dedupe")
+	equal(profiles.CompleteFloor(player, "market", "one"), 22, "mission reward")
+	equal(profiles.CompleteFloor(player, "market", "one"), 0, "mission reward dedupe")
+	profiles.CompleteFloor(player, "diner", "one")
+	profiles.CompleteFloor(player, "castle", "one")
+	equal(profiles.Owns(player, "rookieGlow"), true, "three-floor cosmetic")
+	equal(profiles.Handle(player, "equip", "rookieGlow"), true, "equip owned trail")
+	equal(player.attributes.EquippedTrail, "rookieGlow", "trail replication")
+	equal(profiles.Handle(player, "equip", "rookieGlow"), true, "unequip owned trail")
+	equal(player.attributes.EquippedTrail, "", "unequip replication")
+	equal(profiles.Handle(player, "equip", "nib"), false, "cannot equip unowned cosmetic")
+	equal(profiles.Handle(player, "tokenBuy", "rusted"), false, "insufficient tokens")
+	equal(profiles.Discover(player, "vault_index"), 12, "hidden puzzle reward")
+	equal(profiles.Discover(player, "vault_index"), 0, "secret reward dedupe")
+	equal(profiles.Owns(player, "clockwork"), true, "clockwork puzzle unlock")
+	equal(profiles.FinishJourney(player, "garden", "one"), 48, "journey and first ending")
+	equal(profiles.FinishJourney(player, "garden", "one"), 0, "journey reward dedupe")
+	equal(profiles.CompleteFloor(player, "moon", "one"), 0, "finished journey immutable")
+	equal(profiles.Owns(player, "forgottenStar"), true, "ending cosmetic")
+	for index = 2, 8 do
+		equal(profiles.FinishJourney(player, "garden", "run-" .. index), 30, "repeat ending has no bonus")
+	end
+	equal(profiles.Owns(player, "paperLantern"), true, "five-journey cosmetic")
+	local tokens = profiles.Snapshot(player).tokens
+	equal(profiles.Handle(player, "tokenBuy", "rusted"), true, "buy token cosmetic")
+	equal(profiles.Snapshot(player).tokens, tokens - 300, "exact token debit")
+	equal(profiles.Handle(player, "tokenBuy", "rusted"), false, "duplicate token purchase rejected")
+	equal(profiles.Handle(player, "settings", "audioVolume", 0 / 0), false, "non-finite setting rejected")
+	equal(profiles.Handle(player, "settings", "reduceEffects", true), true, "accessibility setting")
+	equal(profiles.Handle(player, "showroom", "display", "garden"), true, "owned souvenir display")
+	equal(profiles.Handle(player, "showroom", "display", "moon_echo"), false, "unowned souvenir rejected")
+	equal(profiles.Handle(player, "showroom", "light", "stars"), false, "unowned pass feature rejected")
+	equal(profiles.Handle(player, "devGrant", "vipExplorer"), true, "Studio owner VIP preview")
+	equal(profiles.Owns(player, "vipTitle"), true, "VIP title entitlement")
+	equal(profiles.Handle(player, "emote", "salute"), true, "VIP emote")
+	equal(profiles.Handle(player, "emote", "salute"), false, "VIP emote throttle")
+	equal(store.writes, 0, "Studio test preview writes nothing")
+end
+
+local function liveConfig(config)
+	config.Enabled = true
+	config.EnableBundles = true
+	config.PassIds.sparkRunner = 101
+	config.PassIds.nib = 102
+	config.BundleIds.starterGlow = 201
+	config.BundleIds.cosmicDuo = 202
+end
+
+local function transactions()
+	local profiles, player, join, leave, store, platform = newServer({ configure = liveConfig })
+	join()
+	equal(profiles.Snapshot(player).status, "ready", "live profile loaded")
+	equal(profiles.Handle(player, "devGrant", "vipExplorer"), false, "live server denies developer grant")
+	equal(profiles.Snapshot(player).offers.starterGlow, 201, "bundle offer available")
+	equal(profiles.Handle(player, "buy", "starterGlow"), true, "bundle prompt opened")
+	equal(platform.prompts[1][3], "bundle", "bundle prompt type")
+	equal(profiles.Handle(player, "buy", "nib"), false, "reserved bundle blocks competing prompt")
+	platform.PromptProductPurchaseFinished:Fire(100, 201, false)
+	equal(profiles.Owns(player, "nib"), false, "closing prompt grants no entitlement")
+	platform.passes[101] = true
+	equal(profiles.Handle(player, "buy", "starterGlow"), false, "verified overlapping pass blocks bundle")
+	drive(function() platform.PromptGamePassPurchaseFinished:Fire(player, 102, true) end)
+	equal(profiles.Owns(player, "nib"), false, "Game Pass event without ownership grants nothing")
+	local receipt = { ProductId = 201, PlayerId = 100, PurchaseId = "mock-receipt-1" }
+	equal(platform.ProcessReceipt(receipt), "Granted", "receipt acknowledgement")
+	equal(profiles.Owns(player, "nib"), true, "receipt grants companion")
+	equal(profiles.Owns(player, "starterGlow"), true, "receipt grants bundle ownership")
+	equal(store.values.u_100.receipts[receipt.PurchaseId], true, "durable receipt record")
+	equal(store.values.u_100.owned.sparkRunner, true, "durable trail grant")
+	local writes = store.writes
+	equal(platform.ProcessReceipt(receipt), "Granted", "duplicate receipt acknowledgement")
+	equal(store.writes, writes, "duplicate receipt does not write")
+	equal(platform.ProcessReceipt({ ProductId = 500, PlayerId = 100, PurchaseId = "unknown" }), "Waiting", "unknown receipt deferred")
+	profiles.DiscoverFloor(player, "market")
+	profiles.Handle(player, "equip", "nib")
+	profiles.Handle(player, "settings", "reduceEffects", true)
+	local otherProfiles, otherPlayer, otherJoin, otherLeave = newServer({ store = store, configure = liveConfig })
+	otherJoin()
+	equal(otherProfiles.Snapshot(otherPlayer).status, "offline", "active lease fences simultaneous server")
+	otherProfiles.DiscoverFloor(otherPlayer, "moon")
+	otherLeave()
+	leave()
+	local reloaded, newPlayer, rejoin, endSession, _, newPlatform = newServer({
+		store = store,
+		configure = function(config)
+			liveConfig(config)
+			config.Enabled = false
+		end,
+	})
+	rejoin()
+	equal(reloaded.Snapshot(newPlayer).status, "ready", "lease released and can be acquired")
+	equal(reloaded.Snapshot(newPlayer).tokens, 4, "progress reloaded")
+	equal(reloaded.Snapshot(newPlayer).floors.moon, nil, "offline fallback cannot overwrite live profile")
+	equal(reloaded.Owns(newPlayer, "nib"), true, "bundle entitlement reloaded")
+	equal(newPlayer.attributes.EquippedCompanion, "nib", "equipment reloaded")
+	equal(reloaded.Snapshot(newPlayer).settings.reduceEffects, true, "settings reloaded")
+	equal(reloaded.Snapshot(newPlayer).canBuy, false, "disabled live prompting")
+	local pending = { ProductId = 202, PlayerId = 100, PurchaseId = "mock-ambiguous-receipt" }
+	store.fail, store.ambiguous = true, true
+	equal(drive(function() return newPlatform.ProcessReceipt(pending) end), "Waiting", "unconfirmed write defers receipt")
+	equal(reloaded.Snapshot(newPlayer).status, "unsaved", "save failure surfaced")
+	equal(reloaded.Owns(newPlayer, "orbit"), false, "unconfirmed grant is not advertised")
+	store.fail = false
+	endSession()
+	equal(store.values.u_100.receipts[pending.PurchaseId], true, "confirmed receipt survives stale session save")
+	equal(store.values.u_100.owned.orbit, true, "confirmed entitlement survives stale session save")
+end
+
+economy()
+transactions()
+print("Profile smoke checks passed (mock services).")
+
+===== END FILE: tests/Profiles.smoke.luau =====
+
+===== BEGIN FILE: tests/Test-Floors.ps1 =====
+param([string]$Luau, [string]$BundleOnlyPath)
+
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+if (-not $Luau) { $Luau = Join-Path $project '.tools/luau/luau.exe' }
+$moduleNames = 'FloorScenery', 'MarketRules', 'MarketMission', 'FloorMarket', 'FloorDiner', 'FloorCastle', 'FloorArcade', 'FloorMoon', 'FloorEndings', 'Floors'
+$lines = [System.Collections.Generic.List[string]]::new()
+$lines.Add('local factories = {')
+foreach ($moduleName in $moduleNames) {
+    $lines.Add($moduleName + ' = function(environment)')
+    $lines.Add('local game, script, require, Enum, Instance, Color3, CFrame, Vector3, UDim, UDim2, TweenInfo, os = environment.game, environment.script, environment.require, environment.Enum, environment.Instance, environment.Color3, environment.CFrame, environment.Vector3, environment.UDim, environment.UDim2, environment.TweenInfo, environment.os')
+    $lines.Add((Get-Content -LiteralPath (Join-Path $project ('src/server/' + $moduleName + '.luau')) -Raw -Encoding utf8))
+    $lines.Add('end,')
+}
+$lines.Add('}')
+$lines.Add((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Floors.smoke.luau') -Raw -Encoding utf8))
+if ($BundleOnlyPath) {
+    $bundleFile = if ([System.IO.Path]::IsPathRooted($BundleOnlyPath)) { $BundleOnlyPath } else { Join-Path (Get-Location) $BundleOnlyPath }
+    [System.IO.File]::WriteAllLines($bundleFile, $lines, [System.Text.UTF8Encoding]::new($false))
+    return
+}
+$scriptFile = Join-Path ([System.IO.Path]::GetTempPath()) ('last-elevator-floors-' + [guid]::NewGuid().ToString('N') + '.luau')
+try {
+    [System.IO.File]::WriteAllLines($scriptFile, $lines, [System.Text.UTF8Encoding]::new($false))
+    & $Luau $scriptFile
+    $result = $LASTEXITCODE
+} finally {
+    if (Test-Path -LiteralPath $scriptFile) { Remove-Item -LiteralPath $scriptFile }
+}
+exit $result
+
+===== END FILE: tests/Test-Floors.ps1 =====
+
+===== BEGIN FILE: tests/Test-Interface.ps1 =====
+param([string]$Luau, [string]$BundleOnlyPath)
+
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+if (-not $Luau) { $Luau = 'luau' }
+$modulePaths = [ordered]@{
+    ArtDirection = 'src/shared/ArtDirection.luau'
+    Catalog = 'src/shared/Catalog.luau'
+    Config = 'src/shared/Config.luau'
+    Style = 'src/client/Style.luau'
+    Client = 'src/client/Main.client.luau'
+}
+$lines = [System.Collections.Generic.List[string]]::new()
+$lines.Add('local factories = {')
+foreach ($entry in $modulePaths.GetEnumerator()) {
+    $lines.Add($entry.Key + ' = function(env)')
+    $lines.Add('local game, script, require, task, Enum, Instance, TweenInfo, Vector2, Color3, ColorSequence, UDim, UDim2 = env.game, env.script, env.require, env.task, env.Enum, env.Instance, env.TweenInfo, env.Vector2, env.Color3, env.ColorSequence, env.UDim, env.UDim2')
+    $lines.Add((Get-Content -LiteralPath (Join-Path $project $entry.Value) -Raw))
+    $lines.Add('end,')
+}
+$lines.Add('}')
+$lines.Add((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Interface.smoke.luau') -Raw))
+if ($BundleOnlyPath) {
+    Set-Content -LiteralPath $BundleOnlyPath -Value $lines -Encoding utf8
+    return
+}
+$scriptFile = Join-Path ([System.IO.Path]::GetTempPath()) ("last-elevator-interface-" + [guid]::NewGuid().ToString('N') + '.luau')
+try {
+    Set-Content -LiteralPath $scriptFile -Value $lines -Encoding utf8
+    & $Luau $scriptFile
+    $result = $LASTEXITCODE
+} finally {
+    if (Test-Path -LiteralPath $scriptFile) { Remove-Item -LiteralPath $scriptFile }
+}
+exit $result
+
+===== END FILE: tests/Test-Interface.ps1 =====
+
+===== BEGIN FILE: tests/Test-Journey.ps1 =====
+param([string]$Luau, [string]$BundleOnlyPath)
+
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+if (-not $Luau) { $Luau = 'luau' }
+$parts = @(
+    'local Config = (function()'
+    (Get-Content -LiteralPath (Join-Path $project 'src/shared/Config.luau') -Raw)
+    'end)()'
+    'local Rules = (function()'
+    (Get-Content -LiteralPath (Join-Path $project 'src/server/JourneyRules.luau') -Raw)
+    'end)()'
+    'local function runMain(environment)'
+    'local game, workspace, script, require, Enum, warn, task = environment.game, environment.workspace, environment.script, environment.require, environment.Enum, environment.warn, environment.task'
+    'local Instance, Random, Vector3, CFrame, typeof, os = environment.Instance, environment.Random, environment.Vector3, environment.CFrame, environment.typeof, environment.os'
+    (Get-Content -LiteralPath (Join-Path $project 'src/server/Main.server.luau') -Raw)
+    'end'
+    (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Journey.smoke.luau') -Raw)
+)
+if ($BundleOnlyPath) {
+    Set-Content -LiteralPath $BundleOnlyPath -Value $parts -Encoding utf8
+    return
+}
+$scriptFile = Join-Path ([System.IO.Path]::GetTempPath()) ("last-elevator-journey-" + [guid]::NewGuid().ToString('N') + '.luau')
+try {
+    Set-Content -LiteralPath $scriptFile -Value $parts -Encoding utf8
+    & $Luau $scriptFile
+    $result = $LASTEXITCODE
+} finally {
+    if (Test-Path -LiteralPath $scriptFile) { Remove-Item -LiteralPath $scriptFile }
+}
+exit $result
+
+===== END FILE: tests/Test-Journey.ps1 =====
+
+===== BEGIN FILE: tests/Test-Profiles.ps1 =====
+param([string]$Luau, [string]$BundleOnlyPath)
+
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+if (-not $Luau) { $Luau = Join-Path $project '.tools/luau/luau.exe' }
+$modulePaths = [ordered]@{
+    Catalog = 'src/shared/Catalog.luau'
+    Config = 'src/shared/Config.luau'
+    ProfileStore = 'src/server/ProfileStore.luau'
+    PurchasesConfig = 'src/server/PurchasesConfig.luau'
+    Purchases = 'src/server/Purchases.luau'
+    Profiles = 'src/server/Profiles.luau'
+}
+$lines = [System.Collections.Generic.List[string]]::new()
+$lines.Add('local factories = {')
+foreach ($entry in $modulePaths.GetEnumerator()) {
+    $lines.Add($entry.Key + ' = function(environment)')
+    $lines.Add('local game, workspace, script, require, Enum, Color3, warn, task = environment.game, environment.workspace, environment.script, environment.require, environment.Enum, environment.Color3, environment.warn, environment.task')
+    $lines.Add((Get-Content -LiteralPath (Join-Path $project $entry.Value) -Raw))
+    $lines.Add('end,')
+}
+$lines.Add('}')
+$lines.Add((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Profiles.smoke.luau') -Raw))
+if ($BundleOnlyPath) {
+    Set-Content -LiteralPath $BundleOnlyPath -Value $lines -Encoding utf8
+    return
+}
+$scriptFile = Join-Path ([System.IO.Path]::GetTempPath()) ("last-elevator-" + [guid]::NewGuid().ToString('N') + '.luau')
+try {
+    Set-Content -LiteralPath $scriptFile -Value $lines -Encoding utf8
+    & $Luau $scriptFile
+    $result = $LASTEXITCODE
+} finally {
+    if (Test-Path -LiteralPath $scriptFile) { Remove-Item -LiteralPath $scriptFile }
+}
+exit $result
+
+===== END FILE: tests/Test-Profiles.ps1 =====
+
+===== BEGIN FILE: tests/Test-World.ps1 =====
+param([string]$Luau, [string]$BundleOnlyPath)
+
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+if (-not $Luau) { $Luau = 'luau' }
+$parts = @(
+    'local function createArtDirection(Color3)'
+    (Get-Content -LiteralPath (Join-Path $project 'src/shared/ArtDirection.luau') -Raw -Encoding utf8)
+    'end'
+    'local function loadWorld(game, require, Instance, Vector2, Vector3, CFrame, UDim2, Enum, TweenInfo, Color3, typeof)'
+    (Get-Content -LiteralPath (Join-Path $project 'src/server/World.luau') -Raw -Encoding utf8)
+    'end'
+    (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'World.smoke.luau') -Raw -Encoding utf8)
+)
+$encoding = [System.Text.UTF8Encoding]::new($false)
+if ($BundleOnlyPath) {
+    $bundle = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BundleOnlyPath)
+    [System.IO.File]::WriteAllLines($bundle, [string[]]$parts, $encoding)
+    return
+}
+$scriptFile = Join-Path ([System.IO.Path]::GetTempPath()) ("last-elevator-world-" + [guid]::NewGuid().ToString('N') + '.luau')
+try {
+    [System.IO.File]::WriteAllLines($scriptFile, [string[]]$parts, $encoding)
+    & $Luau $scriptFile
+    $result = $LASTEXITCODE
+} finally {
+    if (Test-Path -LiteralPath $scriptFile) { Remove-Item -LiteralPath $scriptFile }
+}
+exit $result
+
+===== END FILE: tests/Test-World.ps1 =====
+
+===== BEGIN FILE: tests/verify_place.py =====
+from pathlib import Path
+import sys
+import xml.etree.ElementTree as ET
+
+
+root = Path(__file__).resolve().parents[1]
+place_path = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "The Last Elevator - Release Candidate.rbxlx"
+place = ET.parse(place_path).getroot()
+assert place.tag == "roblox" and place.get("version") == "4", "Expected a Roblox XML place"
+
+
+def named_child(parent, name):
+    for item in parent.findall("Item"):
+        if item.findtext("Properties/string[@name='Name']") == name:
+            return item
+    raise AssertionError(f"Missing instance {name!r}")
+
+
+sources = {
+    "shared": ["ReplicatedStorage", "Shared"],
+    "server": ["ServerScriptService", "Elevator"],
+    "client": ["StarterPlayer", "StarterPlayerScripts", "ElevatorClient"],
+}
+script_count = 0
+for directory, hierarchy in sources.items():
+    destination = place
+    for component in hierarchy:
+        destination = named_child(destination, component)
+    for source in sorted((root / "src" / directory).glob("*.luau")):
+        name = source.stem
+        expected_class = "ModuleScript"
+        if name.endswith(".server"):
+            name = name.removesuffix(".server")
+            expected_class = "Script"
+        elif name.endswith(".client"):
+            name = name.removesuffix(".client")
+            expected_class = "LocalScript"
+        script = named_child(destination, name)
+        assert script.get("class") == expected_class, source
+        serialized = script.findtext("Properties/ProtectedString[@name='Source']")
+        if serialized is None:
+            serialized = script.findtext("Properties/string[@name='Source']")
+        assert serialized == source.read_text(encoding="utf-8"), source
+        script_count += 1
+
+assert script_count >= 20, "Expected complete server, shared, and client trees"
+print(f"Verified the place contains all {script_count} Luau sources at the expected locations.")
+
+===== END FILE: tests/verify_place.py =====
+
+===== BEGIN FILE: tests/World.smoke.luau =====
+-- The bundle supplies the production World and ArtDirection modules. These doubles only
+-- model the translations and property changes needed for the spatial and contract checks.
+local vector, frame = {}, {}
+local function vectorAt(x, y, z)
+	return setmetatable({ X = x, Y = y, Z = z, Magnitude = math.sqrt(x * x + y * y + z * z) }, vector)
+end
+function vector.__add(a, b)
+	return vectorAt(a.X + b.X, a.Y + b.Y, a.Z + b.Z)
+end
+function vector.__sub(a, b)
+	return vectorAt(a.X - b.X, a.Y - b.Y, a.Z - b.Z)
+end
+function vector.__mul(a, scale)
+	return vectorAt(a.X * scale, a.Y * scale, a.Z * scale)
+end
+function vector.__div(a, scale)
+	return a * (1 / scale)
+end
+local function frameAt(x, y, z)
+	local position = if type(x) == "table" then x else vectorAt(x or 0, y or 0, z or 0)
+	return setmetatable({ Position = position }, frame)
+end
+function frame.__mul(a, b)
+	return frameAt(a.Position + b.Position)
+end
+function frame.__add(a, offset)
+	return frameAt(a.Position + offset)
+end
+
+local instances = {}
+local function new(class)
+	local initial = { ClassName = class }
+	if class == "Part" or class == "SpawnLocation" then
+		initial.CanCollide, initial.CanTouch, initial.CanQuery, initial.CastShadow = true, true, true, true
+	end
+	local object = setmetatable(initial, {
+		__index = function(self, name)
+			if name == "Position" and rawget(self, "CFrame") then
+				return self.CFrame.Position
+			end
+		end,
+	})
+	table.insert(instances, object)
+	return object
+end
+
+local function enumValues(words)
+	local values = {}
+	for word in string.gmatch(words, "%S+") do
+		values[word] = word
+	end
+	return setmetatable(values, { __index = function(_, key) error("Unexpected mock enum value " .. key) end })
+end
+
+local cancelled = 0
+local shared = { WaitForChild = function(_, name) return name end }
+local services = {
+	Lighting = {}, SoundService = {},
+	ReplicatedStorage = { WaitForChild = function() return shared end },
+	TweenService = {
+		Create = function(_, object, _, goal)
+			return {
+				Play = function()
+					for key, value in goal do object[key] = value end
+				end,
+				Cancel = function() cancelled += 1 end,
+			}
+		end,
+	},
+}
+local game = { GetService = function(_, name) return assert(services[name], name) end }
+local Color3 = { fromRGB = vectorAt }
+local Vector3 = { new = vectorAt, zAxis = vectorAt(0, 0, 1) }
+local CFrame = { new = frameAt, lookAt = frameAt, Angles = function() return frameAt() end }
+local function values(...) return { ... } end
+local Enum = {
+	Material = enumValues("Slate Marble Metal Glass Fabric Wood Neon SmoothPlastic DiamondPlate CorrodedMetal Granite"),
+	SurfaceType = enumValues("Smooth"), PartType = enumValues("Cylinder"),
+	NormalId = enumValues("Left Front Back Bottom"), SurfaceGuiSizingMode = enumValues("FixedSize"),
+	Font = enumValues("GothamBold Bodoni"), EasingStyle = enumValues("Sine Quart"), EasingDirection = enumValues("InOut"),
+}
+local art = createArtDirection(Color3)
+local function mockRequire(name)
+	assert(name == "ArtDirection", name)
+	return art
+end
+local function mockTypeof(value)
+	return if getmetatable(value) == frame then "CFrame" else type(value)
+end
+local world = loadWorld(game, mockRequire, { new = new }, { new = values }, Vector3, CFrame,
+	{ fromScale = values, fromOffset = values }, Enum, { new = values }, Color3, mockTypeof)
+
+local function assertPosition(v, x, y, z, label)
+	assert(v.X == x and v.Y == y and v.Z == z, label .. " moved")
+end
+
+local function crosses(center, width, low, high)
+	return center + width / 2 > low and center - width / 2 < high
+end
+
+local parent = new("Folder")
+local terminal = world.Create(parent)
+assertPosition(terminal.spawn.Position, 0, 3.5, 22, "Terminal spawn")
+assertPosition(terminal.cabin.Position, 0, 3.5, -24, "Cabin spawn")
+assertPosition(terminal.boutique.Position, -26, 1.7, -4, "Boutique prompt")
+assertPosition(terminal.showroom.Position, 26, 1.7, -4, "Showroom prompt")
+assertPosition(terminal.vip.Position, 26, 1.7, 15, "VIP terminal prompt")
+assertPosition(terminal.call.Position, 11, 3.7, -14, "Boarding call")
+terminal.display("FLOOR  002")
+
+local doors, crystal = {}
+local registers, practicals, shadows = 0, 0, 0
+for _, item in instances do
+	if item.Name == "Elevator door" then
+		table.insert(doors, item)
+	elseif item.Name == "Suspended memory crystal" then
+		crystal = item
+	end
+	if item.Text == "FLOOR  002" then
+		registers += 1
+	end
+	if item.ClassName == "SpotLight" or item.ClassName == "PointLight" then
+		practicals += 1
+		if item.Shadows then shadows += 1 end
+	end
+end
+assert(registers == 2, "The cabin and concourse registers should match")
+assert(practicals == 9 and shadows == 1, "The Terminal exceeded its practical-light budget")
+assert(#doors == 2 and crystal, "Missing lift components")
+
+terminal.doors(false, 0.75)
+for _, door in doors do
+	assert(math.abs(door.Position.X) == 3.8 and door.CanCollide, "A closed leaf must meet the seam")
+end
+terminal.doors(true, 0.7)
+for _, door in doors do
+	assert(math.abs(door.Position.X) == 11, "An open leaf must retract to its jamb")
+end
+assert(cancelled == 2, "New door movement should cancel prior tweens")
+for _, item in instances do
+	if item.ClassName ~= "Part" then
+		continue
+	end
+	if not item.CanCollide then
+		assert(not item.CanTouch and not item.CanQuery and not item.CastShadow, "Decor has gameplay or shadow cost: " .. item.Name)
+	else
+		local p, s = item.Position, item.Size
+		local obstructs = crosses(p.X, s.X, -7.1, 7.1) and crosses(p.Y, s.Y, 0.23, 13.1) and crosses(p.Z, s.Z, -19, -12.9)
+		assert(not obstructs, "The open gate aperture is obstructed by " .. item.Name)
+	end
+end
+
+for _, theme in { "compassion", "discovery", "risk", "neutral" } do
+	terminal.memory(theme)
+	assert(crystal.Color == art.Memory[theme], "Memory palette was not applied")
+end
+
+local vip, exit = world.VIP(parent)
+assertPosition(vip.Position, -420, 43.5, 47, "VIP spawn")
+assertPosition(exit.Position, -420, 41.75, 54, "VIP exit")
+for slot, theme in { "", "rusted", "retroMotel" } do
+	local room, spawn, control = world.Showroom(parent, slot, "Test", theme, { light = "warm", decor = slot }, "Test souvenir")
+	assert(room.Parent == parent, "Showroom model parent")
+	assertPosition(spawn.Position, -260 - slot * 72, 43.5, -68, "Showroom spawn")
+	assertPosition(control.Position, -260 - slot * 72, 41.8, -63.5, "Showroom exit")
+end
+print("World smoke passed: gate clearance, door motion, registers, memory colors, room anchors, decor flags, and practical-light budget")
+
+===== END FILE: tests/World.smoke.luau =====
+

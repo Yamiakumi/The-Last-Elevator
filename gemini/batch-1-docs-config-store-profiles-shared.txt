@@ -1,0 +1,1701 @@
+===== BEGIN FILE: README.md =====
+# THE LAST ELEVATOR
+
+*Every Floor Is a New World. Every Choice Changes Your Journey.*
+
+Board a strange elevator, visit four of five possible floors, and decide what the elevator remembers. Play alone or as a group of up to eight. Mission failures change the journey report and the team continues.
+
+## Open the game on Windows
+
+1. Extract the project ZIP if you downloaded it. Install and sign in to [Roblox Studio](https://create.roblox.com/docs/studio/setup).
+2. In Studio, select **File → Open from File** and open **Last-Elevator-Relay-Recovery.rbxlx**.
+3. Select **Play** on the Test tab to start a solo session with a character. The lobby and environments generate when the server starts, so Edit mode initially shows the project hierarchy and an empty viewport.
+4. Wait for automatic boarding or use the call panel. The normal departure and transit timers total 20 seconds. Use Roblox’s normal movement controls and the on-screen prompts. Press **J** or gamepad **Y** to open the menu.
+5. Open **Output** from Studio’s View tab. In a multiplayer test, check both the server and each client for errors.
+
+The file is a Rojo-generated Roblox XML place. The included scripts have passed the Luau compiler. The [Visual Design Bible](docs/VISUAL_DESIGN_BIBLE.md) defines the locked Midnight Art Deco × Impossible Worlds identity. Use the [visual regression checklist](docs/VISUAL_REGRESSION.md) and [base acceptance checklist](docs/TESTING.md) for Studio and device verification.
+
+## What’s in the build
+
+- A terminal with animated elevator doors, countdown boards, a memory core, an Archive Boutique counter, and showroom and VIP lounge entrances.
+- Five original missions. Recover supermarket power cells, deliver floating diner ingredients, solve the castle sequence, stabilize arcade switches, and repair the lunar transmitter.
+- Three votes per standard journey. The rescue, artifact, and regulator decisions can affect crossings, a hidden archive interaction, equipment repair, mission pressure, and the destination.
+- The Forgotten Garden, the Collector’s Vault, and the Broken Floor. Resolve each destination’s interaction to record it permanently.
+- Explorer’s Journal, souvenirs, achievements, tokens, cosmetic equipment, and a personal cabin with in-server guest invitations.
+- Three premium trail previews, two premium companion previews, a Retro Motel cabin, VIP Explorer features for local testing, and earnable equipment. The rest of the premium catalog is staged for later production. The shipped place has purchase prompts disabled.
+
+## Edit and rebuild
+
+`src/shared` holds journey configuration and the public catalog. `src/server` holds the authority for missions, rounds, player records, social spaces, and entitlements. `src/client` holds the interface and client-rendered effects. The generated geometry uses native Studio instances and original procedural artwork.
+
+Install [Rojo 7](https://rojo.space/docs/v7/getting-started/installation/) or open a PowerShell window where the downloaded Rojo executable is available. From this project folder, run:
+
+```powershell
+rojo build default.project.json --output "Last-Elevator-Relay-Recovery.rbxlx"
+```
+
+For live source editing, install the matching Rojo Studio plugin, run `rojo serve`, then connect from the plugin while editing the place. Rebuild the file after source changes before sharing it. [Roblox external tools guide](https://create.roblox.com/docs/projects/external-tools)
+
+`ReplicatedStorage → Shared → Config` contains timers, floor count, floor order and the Studio overrides `ForceFloors`, `ForceEnding`, and `FastTransitions`. The 8–12 minute target needs playtest timing. Teams that finish missions quickly can finish earlier. A late join waits in the terminal until the next journey.
+
+## Save and account configuration
+
+Local Studio Play defaults to a temporary profile. To test real saves, create a separate private test experience when you are ready, enable **File → Experience Settings → Security → Enable Studio Access to API Services**, and set `StudioData = true` in `ServerScriptService → Elevator → PurchasesConfig`. Use a test store name. Roblox Studio can access the same data stores as the live experience, so use a separate test experience. Real profiles save periodically and on departure. If a profile cannot load or loses its save lease, the player can continue the adventure with purchases blocked and a save-status message. [Roblox data stores](https://create.roblox.com/docs/cloud-services/data-stores)
+
+For ephemeral cosmetic testing, leave `StudioData = false` and set `StudioTestOwnership = true` in the same module. The test controls are restricted to the eligible local creator or IDs in `StudioTestUserIds`. Equip through **Boutique → Owned**. Use a test session to check the four VIP emotes, journal skin, nameplate, title, and lobby lounge.
+
+## Configure purchases after acceptance
+
+1. Keep the shipped `Enabled` and `EnableBundles` gates off while testing. With your approval to publish, create a private Roblox experience for release validation. In the start place’s **Access** settings, set **Maximum Visitor Count** to **8**. The project also caps a journey at eight. [Maximum players](https://create.roblox.com/docs/reference/engine/classes/Players#MaxPlayers)
+2. Create a separate Game Pass for each approved permanent cosmetic or pass. In `PurchasesConfig.PassIds`, map the catalog ID to its actual pass ID. For example, `sparkRunner` is the catalog key for Spark Runner. Verify the asset and its player-visible price in Creator Dashboard and the in-game detail view. The prices in the catalog are targets. [Passes](https://create.roblox.com/docs/production/monetization/passes), [regional pricing](https://create.roblox.com/docs/production/monetization/regional-pricing)
+3. For a bundle you have tested, create an **Unlisted** Developer Product. Map its ID under `BundleIds` and configure every included item’s individual pass ID. The in-game prompt blocks existing owners of any included cosmetic. Keep the product unlisted to limit sales to this checked route. Compare the player-visible regional total with the bundle price before enabling sales. [Developer Products](https://create.roblox.com/docs/production/monetization/developer-products)
+4. When you authorize sales, enable only the offers you validated. For VIP Explorer, review its pass features and set its Catalog `release` field only after passing acceptance. Set `Enabled = true` to allow configured approved passes and `EnableBundles = true` to additionally allow configured approved bundles. Real purchase prompts remain blocked in Studio.
+5. If you remove a bundle, preserve its old ID and item list in `RetiredBundleContents`. A receipt may arrive after the prompt was closed or after a player rejoins. Bundle receipts store the receipt ID and every entitlement in one fenced write before they are acknowledged.
+
+The [testing guide](docs/TESTING.md) covers branch recipes, multiplayer, input, performance, and release checks. The separate [release and business guide](docs/RELEASE.md) covers Roblox eligibility, analytics, and the expansion roadmap.
+
+===== END FILE: README.md =====
+
+===== BEGIN FILE: default.project.json =====
+{
+  "name": "The Last Elevator",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": { "$path": "src/shared" }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Elevator": { "$path": "src/server" }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "ElevatorClient": { "$path": "src/client" }
+      }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": { "StreamingEnabled": false }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "LightingStyle": "Realistic",
+        "PrioritizeLightingQuality": false,
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.42
+      }
+    }
+  }
+}
+
+===== END FILE: default.project.json =====
+
+===== BEGIN FILE: .gitignore =====
+.tools/
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxlx
+*.zip
+rojo-sourcemap.json
+
+===== END FILE: .gitignore =====
+
+===== BEGIN FILE: docs/BRUTAL_AUDIT.md =====
+# The Last Elevator launch audit
+
+Baseline is the local Terminal Polish place. Scores are engineering and design judgments. No aggregate score.
+
+| Category | Score | Basis |
+|---|---:|---|
+| Core gameplay | 63 | Prior live boarding, first destination, timeout, recall and vote worked. Successful objectives and endings rely on mocks. |
+| Fun and replayability | 48 | Decisions create variance, but the opening is a countdown and the first payoff comes after a floor. No retention evidence. |
+| Code quality | 72 | Separate world, profile, purchase and client modules. Main owns too many responsibilities. |
+| Functional completeness | 61 | A playable loop exists. Audio, telemetry activation and deployment acceptance remain open. |
+| UI and UX | 65 | Live Journal and Boutique open, shortcuts leave the central view clear. Some labels and secondary text are hard to read. |
+| Visual polish | 59 | Live Terminal framing and floor identities read, but broad dark surfaces and hard light edges still look unfinished. |
+| Multiplayer reliability | 53 | Mocked late join and disconnect handling. Live concurrent clients remain unverified. |
+| Security | 67 | Source validates actions, phase, proximity and reward context. Live movement trust and service failures remain open. |
+| Performance | 55 | Geometry and cleanup checked in mocks. No eight-player or low-end frame-time measurements. |
+| Monetization fairness | 84 | Cosmetic-only design and purchase gates off. No live checkout or entitlement evidence. |
+
+## Ten worst problems
+
+| Rank / severity | System and status | Evidence and impact | Fix and verification |
+|---|---|---|---|
+| 1 / P1 | Profiles and ProfileStore · implemented but untested live | Studio uses temporary records. Persistence loss would invalidate long-term rewards. | Test earning, leaving, cross-server rejoin and a failure in a separate private experience. |
+| 2 / P1 | Main and Floors · multiplayer untested live | Mock lifecycle passed. Simultaneous interactions and eight-client replication lack evidence. | Run two and eight clients through success, disconnect, reset, late join and cleanup. |
+| 3 / P1 | Main.board · source-confirmed defect | An empty queue clears the deadline on the server without broadcasting it. Clients can keep an expired countdown after sitting out. | Publish the zero deadline once. Add a regression assertion and check the WAIT display. |
+| 4 / P1 | Config and Terminal HUD · design weakness | 24 seconds of lobby plus 4 seconds of transit, with limited immediate agency. Late arrivals may wait through a whole run. | Shorten fresh departures, state the route plainly, and test uncoached arrivals. Later add a meaningful waiting activity. |
+| 5 / P2 | World and ArtDirection · live visual weakness | Baseline spawn shows dark foreground and uneven visibility as lighting settles. Some storefront details disappear. | Improve floor material separation and readable storefront signage, then compare the live spawn view. |
+| 6 / P2 | Main and Journal · consequence readability | The live vote registered and Castle loaded in the previous session. The link between decision and world change is easy to miss. | Put the consequence in the arrival copy and validate that players can describe it. |
+| 7 / P1 | Client UI · device acceptance missing | Desktop menu and Journal were observed, and layouts pass mocks. Touch, controller focus and TV readability remain untested. | Run real device tests of prompts, vote, Journal and replay. |
+| 8 / P2 | FloorScenery and World · performance unmeasured | Active maps create many parts. Mocks show cleanup, with no GPU or memory measurements. | Profile two complete journeys on a low-end phone and check memory between floors. |
+| 9 / P2 | Audio and accessibility · incomplete | An audio group and settings exist. No authored ambience or mechanical cues in the project. | Add licensed or original cues with visual equivalents, then test muted. |
+| 10 / P1 if selling | Purchases and PurchasesConfig · disabled | Empty offer IDs and disabled checkout. Mock receipts passed previously. Real price, cancellations and fulfillment cannot be verified locally. | Keep checkout off until a private real-service acceptance run. |
+
+## Inspection and limitations
+
+Rojo maps shared configuration and catalog into ReplicatedStorage, gameplay, worlds and profiles into ServerScriptService, and the HUD, cosmetic presentation and atmosphere into StarterPlayerScripts. Main creates the State, Profile, Notice and Action events at runtime. The project generates its environments and UI from source, so StarterGui and ServerStorage do not contain separate authored gameplay trees. Source and packaged place are accessible. Published experience configuration, production data and sales are outside this local audit.
+
+Verified working in Studio across the baseline and prior Visual Overhaul run were lobby spawn, boarding, the first floor arrival, timeout, recall, vote selection, next-floor arrival, Journal and opening the Boutique. World, floor, interface, journey and profile mocks exercise objective branches, resets, rewards, save failures and purchase idempotency. Console controls, real asset-loading failures, live service delays, simultaneous clients and full-length successful journeys need separate acceptance. No critical data-loss or security failure was confirmed.
+
+The loop asks players to wait, solve a task, return and vote. Its best feature arrives late. Route variance and ending collection give replay a reason, but only a real tester cohort can show whether that reason holds. High-priority technical work is validation against actual Roblox services and clients, followed by splitting Main only where further feature work makes its coordination harder to test.
+
+**Launch decision · ALPHA READY — Limited testing only.** Fix departure state and opening readability first. Then verify saves, concurrent clients and devices. Tune the first vote payoff and add sound after reliability. Expand content and checkout after testing shows players choose to replay.
+
+===== END FILE: docs/BRUTAL_AUDIT.md =====
+
+===== BEGIN FILE: docs/RELEASE.md =====
+# Release and business preparation
+
+Roblox Creator Hub and Roblox Support checked November 10, 2026. Confirm account eligibility and dashboard settings when you decide to publish.
+
+## Release eligibility and commerce
+
+- For releases to ages 16+ and Trusted Friends, Creator Hub lists an account in good standing and at least two days old, an age check, and the age-restricted content question. The answer determines the additional questionnaire requirements and supported audience.
+- For all ages including Roblox Kids and Select, Roblox also lists age verification by the method appropriate to your age, two-factor authentication, the full Maturity & Compliance Questionnaire with an eligible rating, and evaluation. The account needs two consecutive months of Roblox Plus or Premium or the refundable-fee path described by Roblox. Keep a private playtest while evaluating eligibility. [Release requirements](https://create.roblox.com/docs/production/publishing/publish-games-and-places#release-requirements)
+- Roblox requires a published, accessible experience before you create passes. Passes are a one-time purchase. Developer Products can be bought more than once, so bundles in this project use a server-side overlap check and store permanent entitlements only when the receipt is durable. Configure actual prices in the Creator Dashboard. [Passes](https://create.roblox.com/docs/production/monetization/passes), [Developer Products](https://create.roblox.com/docs/production/monetization/developer-products), [regional pricing](https://create.roblox.com/docs/production/monetization/regional-pricing)
+- Creator Rewards covers Daily Engagement and Audience Expansion. Daily Engagement currently describes a 5 Robux reward when an eligible Active Spender plays for at least ten minutes in one of their first three experiences that day. Audience Expansion has separate attribution, engagement, audience size, and eligibility conditions. Track eligibility and actual rewards in Creator Dashboard. [Creator Rewards](https://create.roblox.com/docs/creator-rewards)
+- DevEx lists a minimum age of 13, a verified email, at least 30,000 eligible Earned Robux, and an account in good standing. Cash-out requires a valid DevEx portal account, payment details, and the required W-9 for US taxpayers or W-8 for non-US taxpayers. The official terms govern whether earnings qualify, payout availability, tax reporting and withholding. [DevEx overview](https://en.help.roblox.com/hc/en-us/articles/203314100-Developer-Exchange-DevEx-Overview-How-to-Submit-Requirements), [DevEx terms](https://en.help.roblox.com/hc/en-us/articles/115005718246-Developer-Exchange-Terms-of-Use)
+
+## Measure the playtest
+
+Set `AnalyticsEnabled = true` in Shared Config for a published test build to collect the included custom events. Studio uses the acceptance checklist. Start with new players on each input type, then compare cohorts by source, device and build.
+
+| Question | Measure |
+| --- | --- |
+| Do new players return? | Creator Analytics D1 and D7 retention for new-user cohorts. Compare the share that returns with repeat play days and traffic source. |
+| Can people start playing promptly? | Time the first spawn-to-floor transition in observed tests. In a live test, compare `JourneyBoarded` with stage-1 `FloorOpened` and early bounce in Acquisition. |
+| Do people complete the first mission? | Successful stage-1 `FloorResolved` divided by stage-1 `FloorOpened`. Break down by floor and solo/group in observed tests. |
+| Do people finish the full journey? | `JourneyResolved` divided by `JourneyBoarded`, with successful endings tracked separately. Read average session time in Engagement. |
+| Do people find and use the shop? | Unique players with `BoutiqueOpened` divided by active users. Compare unique `CosmeticPreview` by item and device. |
+| Do buyers convert? | After purchases are approved, use Roblox monetization data for unique payers divided by eligible users over the same window. Break out passes and bundles and distinguish buyer counts from purchase count. |
+| How much does each buyer spend? | Divide realized platform revenue by unique paying users for the same window. Treat the result as observed test data and track the denominator. |
+
+Use [Creator Analytics](https://create.roblox.com/docs/production/analytics), [event reporting](https://create.roblox.com/docs/production/analytics/event-types), and [Home recommendation signals](https://create.roblox.com/docs/discovery). Roblox describes early bounce, repeat play, play time, qualified plays and intentional co-play as recommendation signals.
+
+## Milestones before advertising
+
+1. Complete the solo and multiplayer acceptance matrix, including real-device input and performance. Resolve every progression blocker and save error found in the test.
+2. Invite several small cohorts of first-time testers. Observe a full journey on PC and touch, compare first-floor and journey completion across builds, and review D1 and D7 return behavior as cohorts mature. Set a baseline from the measured sessions before selecting a success threshold.
+3. Test accurate thumbnails and short clips of actual floors. Use opt-in invitations, Roblox community playtests, and attributable Share Links. Check that the thumbnail, elevator timing, and game shown in the clips match what people experience.
+4. Only after an approved spending decision, run a capped Sponsored campaign in Roblox Ads Manager with a defined objective, stop condition, and separate acquisition cohort. Ads Manager supports audience and objective selection, reporting, and billing. Roblox lists age 13+ and a verified email for Ads Manager access. [Ads Manager](https://create.roblox.com/docs/production/promotion/ads-manager)
+
+## Known limitations and roadmap
+
+- **Before release.** Playtest the generated world in Roblox Studio and on mobile and gamepad. Tune route legibility, jump distances, timers, UI and camera. Verify real persistence and Marketplace behavior in a private experience. Set the actual place capacity and complete the maturity review. Commission or create original music and sound cues and route them through the existing ElevatorAudio group.
+- **Catalog production.** Finish the Black Hole and Quantum Rift trails, Mothlight, Nebula, flagship Aurelius animations, and the Neon Circuit, Deep Sea and Celestial Palace interiors. Finish and test the full Master Curator package, deeper showroom decorations, and the Royal Collection. Current showroom visits stay in the same server. Some gated options are groundwork for the pass.
+- **Content expansion.** Grow to 8–12 floors with additional narrative consequences, new mystery encounters, and more varied endings. Expand souvenir collections and showroom display surfaces. Evaluate optional daily challenges once the normal journey is tuned.
+- **Technical scope.** The generated place uses original native geometry and simple procedural effects. Its economy and ending achievements are internal to the Journal. The movement model uses normal Roblox character replication with server checks for mission context and interaction distance. Test adversarial movement, crowded rooms, memory, and frame rates before public release.
+
+===== END FILE: docs/RELEASE.md =====
+
+===== BEGIN FILE: docs/SELENE_PLAYTEST.md =====
+# Selene playtest build
+
+The permanent art direction is Midnight Art Deco × Impossible Worlds. Use brass and opal lanterns at elevator thresholds. Inside destinations, use local silhouettes and materials. Reserve bright signals for information a player can act on. Place decorative meshes outside playable collision and keep essential timing cues visible without sound.
+
+## Build status
+
+Lift-Selene.rbxlx contains all 25 project scripts. The updated place opened in Roblox Studio and a solo player spawned at the Terminal with the departure countdown, boarding controls and HUD. The journey, floors, world, interface and profiles checks passed with simulated Roblox services. The floor checks cover a missed lunar lock, expiry and recovery, and the four-player lock deadline. One or two players get eight seconds to transmit; larger crews get four. The displayed target width follows the same rule as the server.
+
+## Original art
+
+The art folder contains editable Blender files and GLB exports for PantryTin, MeridianLantern and SeleneReceiver. The place currently displays built-in geometry at the placements. To use the exact meshes, import each GLB with Studio's 3D importer under the experience owner, group each as a Model with the matching filename stem, set its pivot at the bottom center, and place it under ServerStorage/ElevatorArt. Check heights in studs: tin 3.78, lantern 2.52, receiver 1.74. Save the place with those imported templates. For future source builds retain the templates or their approved asset IDs in the build inputs.
+
+## Remaining verification
+
+Full Studio wins and losses on this build, four real clients, disconnect recovery, device controls, camera coverage, live saving and frame times remain unverified. The cargo report is unranked. Public competitive rankings, a full HUD pass and individual encounter redesigns for the remaining destinations are unfinished. The four-second transmission window is a playtest hypothesis.
+
+===== END FILE: docs/SELENE_PLAYTEST.md =====
+
+===== BEGIN FILE: docs/TESTING.md =====
+# Roblox Studio acceptance checklist
+
+## Verified in the development environment
+
+- Rojo 7.7.1 built the place, Luau 0.746 compiled the source files, and `python tests/verify_place.py` verified their exact source and Roblox script types inside the place file.
+- The standalone rules test passed floor selection, duplicate avoidance, voting ties and abstentions, and all three ending branches.
+- The journey smoke test exercised the production round controller with mock services, including invalid interactions, late joins, disconnections, timeouts, memory flags, rewards, and replay.
+- The floor smoke test exercised all five missions and three endings through their production interaction callbacks, including secrets, timer resets, alternate branches, and cleanup. The profile smoke test covered reward deduplication, equipment and settings persistence, a token purchase, bundle overlap checks, receipt retries, and save-lease loss with mock services.
+
+The executable Luau tests ran in a local Luau Web runtime. To rerun with the [standalone Luau CLI](https://github.com/luau-lang/luau/releases), from this project run `luau tests/JourneyRules.spec.luau`. For each smoke script, run `tests/Test-Journey.ps1`, `tests/Test-Floors.ps1`, and `tests/Test-Profiles.ps1` from PowerShell with `-Luau` followed by the path to your Luau CLI executable.
+
+The steps below are open acceptance tests. The command-line compiler cannot check game physics, how Roblox renders the world, service responses, or actual purchase behavior. The [visual regression checklist](VISUAL_REGRESSION.md) covers the redesigned Terminal, world presentation, and interface.
+
+## First run and input
+
+- [ ] Open the supplied place in Studio and use **Play**. Spawn in the Terminal with an unobstructed view of the elevator and a legible departure timer. Automatic boarding should take an eligible first player to the floor about 28 seconds after arrival in a fresh server.
+- [ ] Confirm both door leaves animate, the display shows the next floor number, and the HUD switches from boarding to a mission objective, deadline, and progress.
+- [ ] Pause boarding, check that you remain in the lobby, then use the boarding button or the physical call panel. A fresh countdown should start when the first eligible explorer queues.
+- [ ] In the device emulator, use a narrow phone and a tablet in supported orientations. Check shop scrolling, vote taps, journey HUD, prompts, and menus. With a controller, navigate menus, select a vote, close panels, and trigger a floor prompt.
+- [ ] Adjust **Reduce cosmetic effects**, **Reduce visual motion**, and the audio setting. Observe less cosmetic activity and no intense flashing in the Arcade.
+
+## Floors, consequences, and endings
+
+Set `Studio.FastTransitions = true` to shorten the lobby and votes. Set `Studio.ForceFloors` to a list such as `{ "market", "diner", "castle", "arcade" }` or `{ "moon", "arcade", "castle", "diner" }`. Use normal timers to measure a release candidate.
+
+- [ ] Supermarket. Recover and install all three cells. Cross the giant packaging, find the origin clue, and recover safely after a fall or cart encounter.
+- [ ] Diner. Confirm gravity feels different, collect each floating ingredient, deliver to the matching station, and discover the terminal transmission.
+- [ ] Castle. Use the inscription to solve the mechanism order. Try a wrong step, verify reset feedback, find the secret room, and check recovery after missing a jump.
+- [ ] Arcade. Find the three switches. Let a timed interaction expire, retry it, observe the static hazards, and discover the Archivist message.
+- [ ] Moon. Check low-gravity controls, repair the station, restore the transmitter, and find the hidden recording. Compare the standard component route with the route after voting to repair the regulator.
+- [ ] Vote after floors 1, 2, and 3. Check a changed vote, an abstention, a tie, and solo voting. A tie prefers the current memory theme when represented among the tied options, then listed order. With no votes, the first choice wins.
+- [ ] Try **Rescue → Stabilize → Repair** for the Garden. Confirm the creature affects a later hazard or crossing and appears at the Garden. Resolve the garden heart.
+- [ ] Try **Service route → Recover artifact → Repair** for the Vault. Sign the collector’s ledger and test the optional shelf interaction before finishing. With Arcade or Moon after the artifact vote, try the additional archive interaction.
+- [ ] Try **Service route → Stabilize → Overclock** for the Broken Floor. Compare the final mission timer, then repair the engine. Repeat and time out to confirm the ending is not added to the Journal on failure.
+- [ ] Press Return after a floor succeeds. On another floor, let the timer expire and allow automatic recall. Confirm the next mission starts in both cases.
+- [ ] Confirm four floor outcomes, three decisions, the destination and success state, and earned tokens in the report. Replay through the next departure.
+
+## Multiplayer and load
+
+- [ ] Use **Test → Server & Clients** with two clients first, then with a larger group up to the configured capacity. Confirm each client gets the same mission, shared progress, and synchronized countdowns.
+- [ ] Join a server mid-mission. The late player stays at the terminal, cannot activate mission controls, and can board the next departure. Leave during a vote and while carrying an objective item. The remaining team can proceed or time out and return.
+- [ ] Walk away from the keyboard, reset a character, and leave all clients during separate rounds. Check that an inactive player cannot block the timer, respawns are routed to the appropriate place, and the server returns to an empty lobby.
+- [ ] Run several complete journeys and inspect the server’s Explorer and memory. **Workspace → The Last Elevator → Active Destination** should be emptied between destinations. Check for rising instance count, avoidable frame spikes and accumulating effects. Profile on a real lower-end phone.
+- [ ] Invite a second player from your showroom, accept their invitation, then change the displayed souvenir. Test an expired invitation, host departure, and re-entry. Equipped themes should affect the personal cabin.
+
+## Progression and commerce
+
+- [ ] Confirm first discoveries and mission successes award the expected tokens once, Journal entries hide unknown content, achievements unlock at the right thresholds, and equip toggles replace or clear the item in a category. Check that an explorer who stays idle at the entry gets the first-visit discovery without receiving team mission or journey credit.
+- [ ] Run the private DataStore test from the README. Rejoin after a normal exit and after a server restart. Compare balance, journal, equipment, and showroom settings. Test two sessions for a single account and temporarily disable API access to exercise the failure state.
+- [ ] Enable ephemeral Studio ownership and test the three premium trails, Nib, Orbit, Retro Motel, and the VIP features. Test previews without ownership. Switch effects off on one client while another keeps them visible.
+- [ ] Confirm the shipped build has no purchase prompt and refuses purchase actions. Attempt unowned equips, invalid item and vote IDs, stale prompts, out-of-range interactions, and repeated reward attempts. A locally forged request must never grant ownership or currency.
+- [ ] After the owner approves a controlled platform test, verify an actual pass purchase, a canceled prompt, rejoining with ownership, and the localized price displayed beside the button. Real purchases are blocked during Studio Play.
+- [ ] For every candidate bundle, verify both zero-ownership and overlap cases. Deliver the same receipt twice, retry after a simulated save failure, and rejoin while a receipt is pending. Acknowledge only after every entitlement is stored. Compare the actual regional bundle price against the sum of its items before promoting it.
+
+For reference, see [Studio testing modes](https://create.roblox.com/docs/studio/testing-modes), [client-server security](https://create.roblox.com/docs/scripting/security/client-server-boundary), and [player data and purchases](https://create.roblox.com/docs/cloud-services/data-stores/player-data-purchasing).
+
+===== END FILE: docs/TESTING.md =====
+
+===== BEGIN FILE: docs/VISUAL_DESIGN_BIBLE.md =====
+# The Last Elevator Visual Design Bible
+
+**Direction locked November 10, 2026 · Midnight Art Deco × Impossible Worlds**
+
+The Last Elevator is an after-hours transit service for places that should not exist. The Terminal feels like a place that remembers every passenger. Its warm brass, fluted midnight lacquer, and slow mechanical movements establish a home players can recognize in a single frame. A world beyond the doors changes the dominant silhouette, palette, scale, and quality of light. The elevator’s instruments stay recognizable wherever it goes.
+
+## Benchmark review
+
+I reviewed Roblox’s public listings, chart snapshots, and available creator imagery and production material. Chart snapshots indicate audience reach at the time they were captured. The design observations below are interpretations of the available material. Device performance remains a test for this project.
+
+| Benchmark | Visual lesson | Application in The Last Elevator |
+| --- | --- | --- |
+| **DOORS** | A recognizable threshold and illuminated number carry the eye through environments. Warm pools of light and darker framing give doors visual priority. | Make the Meridian Gate and its floor dial a repeatable silhouette. Place warmer light on the route forward and hold ornament back from the threshold. [LSPLASH experience and key art](https://www.roblox.com/games/6516141723/DOORS) |
+| **Pressure** | The facility reads as one institution through engineered surfaces, warning marks, and threshold hardware. Its public listing recommends high graphics settings, so the visual target here needs a separate low-quality pass. | Give Moon Station and the Broken Floor readable operational hardware and keep the warning code consistent. Build lighting into the value of surfaces as well as the effects around them. [Urbanshade experience](https://www.roblox.com/games/12411473842/Pressure) |
+| **99 Nights in the Forest** | The warm gathering point against a dark perimeter gives a multiplayer crew an immediate spatial anchor. Its strong silhouette and simple light contrast survive a small image. | Treat the Terminal gate as the crew’s rendezvous point, with lit routes and quieter space for waiting. [Grandma’s Favourite Games experience](https://www.roblox.com/games/79546208627805/99-Nights-in-the-Forest), [Roblox Charts](https://www.roblox.com/charts?SortFilter=3) |
+| **World // Zero** | Distinct environments can serve as destination identities within a common adventure system. Shapes and local palettes do more of the work than the HUD. | Give every arrival a unique landmark in the first view. Use the same expedition objective card across worlds and let the floor’s own materials carry the scene. [World // Zero experience](https://www.roblox.com/games/2727067538/World-Zero-Anime-RPG), [Roblox RPG spotlight](https://www.roblox.com/spotlight/roleplaying-games) |
+| **Dress to Impress** | The MAYHEM collaboration treated lobby, dressing room, VIP area, runway, wearables, and poses as expressions of one brief. A presentation space has a focal object and a clear viewing moment. | Carry the archive identity from the boutique counter to its preview stage, Journal, showroom, and equipment. Put the object and its primary action ahead of collection detail. [Yung Studio production case study](https://www.yung.studio/memos/translating-mayhem-into-the-roblox-world-with-dress-to-impress) |
+
+Three patterns shape the production rules. Make the social lobby navigable from the spawn camera. Give each world a silhouette that reads at thumbnail size. Stage motion around meaningful events, with a quiet interface during exploration. Roblox’s adaptive and performance guidance sets the implementation baseline for safe insets, touch controls, lighting, and shadow cost. [Adaptive design](https://create.roblox.com/docs/production/publishing/adaptive-design), [Roblox environment art optimization](https://create.roblox.com/docs/tutorials/curriculums/environmental-art/optimize-your-experience)
+
+## Audit of the six supplied screenshots
+
+| Reference | What the frame shows | Design response |
+| --- | --- | --- |
+| **01 · Memory and transit** | Choice feedback appears twice. The foreground is a large dark rectangle, with a blank navy wall and a glaring point above the avatar. The core lacks a clear physical presence in the frame. | Let a caged instrument with a visible moving assembly and memory-colored light traces carry the change. Put the result in one quiet notification or phase readout. |
+| **02 · Zero-G Diner** | Cyan strips and rows of little pink tables recede into the same dark value. The lettered portal competes with a broad HUD. An ingredient looks like an isolated light source. | Open on cream and coral booths, a seafoam counter rhythm, named ingredient colors, and a giant planetary view. Give collection targets a recognizable food silhouette and keep the kitchen lanes visible. |
+| **03 · Collector’s Vault** | From the supplied camera, the room reads as an open box floating in the night. Two repetitive light rows lead to a sign and a small ledger. The heading reads both Final Destination and 04/04. | Close the visual shell with a layered vault entrance. Break the corridor into entrance, artifact gallery, and luminous centerpiece. Use **Final destination** as its own route label. |
+| **04 · Journey Record, choices** | Large cards make three decisions and several floors occupy the entire scroll. Replay appears only near the bottom. | Use a ticket summary and a prominent replay control. Keep route and decisions in expandable sections with compact rows. |
+| **05 · Journey Record, rewards** | The ending and +188 tokens have equal visual weight with floor cards. On the shown screen, the panel extends beyond the crop before the replay control. | Put the ending name, outcome, and token award in the top summary. Keep the replay action in the first view and constrain detail to the scrolling area. |
+| **06 · Terminal** | The carpet and pillars make a straight route, but there is a lot of undifferentiated floor. Exposed light bulbs draw attention away from the gate. Shop signs and the gateway are partly covered. | Concentrate visual detail in the gate, shorten the apparent depth with floor inlays and waiting bays, and frame the three social destinations with distinct treatments. Put the countdown and boarding control at the screen edge. |
+
+## Identity system
+
+### The Meridian Gate
+
+The gate is the title image. Its silhouette is a tall, stepped proscenium around two satin-brass leaves, with a circular dial above the seam. Three parallel rays rise through the dial, with the center ray taller. Use the same mark on elevator-made equipment, ticket dividers, stamped archive objects, and small wayfinding plaques. Thin bands should sit inside thick architectural masses. At distance, read the crown, dial, and doorway in that order.
+
+The Terminal has an unobstructed central route between spawn and doors. A low-contrast carpet carries the viewer through a dark stone floor. Use high panel bays and shaded lights on the perimeter. The Archive Boutique reads as a brass-framed exhibit. The Showrooms read as a patina-lit cabin collection. The VIP lounge reads as an intimate oxblood bay. Put a name and an interaction at each station so navigation does not depend on color.
+
+Inside the car, arrange a lower dark plinth and upper light cove around the Memory Core. Brass rails, lacquer panels, and narrow lines establish scale. The core is the only feature that changes its emotional color with the crew’s decisions. Let the door inlays move with the leaves. Keep the doorway clear for eight avatars and place the lit indicator above the moving parts.
+
+### Color, typography, and surfaces
+
+| Role | Standard | Use |
+| --- | --- | --- |
+| Midnight | `#101626` | Terminal lacquer, menu field, dark frame |
+| Raised navy | `#19243A` | Interface surfaces and inset architectural panels |
+| Aged brass | `#CFAD72` | Bevels, dial ticks, small separators, physical hardware |
+| Ivory | `#F6E9CF` | High-priority copy and unlit world lettering |
+| Oxblood | `#522833` | Terminal carpet, seating, lounge textiles |
+| Patina | `#55A99E` | Showroom wayfinding and a secondary metal finish |
+| Neutral memory | `#E6BC7D` | Warm standby core and ready status |
+| Compassion | `#77C9EF` | Memory instruments and labeled vote/result indicators |
+| Discovery | `#C7A2EB` | Memory instruments and labeled vote/result indicators |
+| Risk | `#FF937C` | Memory instruments and labeled vote/result indicators |
+
+Use Gotham family for interaction text, body, and signs. Use monospaced figures for countdowns and routing numbers so the UI does not shift as time changes. Use Bodoni for display lettering where a serif fits the reading distance, such as the Journal or an exhibit title. Use sentence case for directions and compact uppercase for labels. Target at least 4.5:1 contrast for normal-sized text. Test muted and disabled states separately. Keep player-facing text and counts legible even when effects and shadows are off.
+
+Stone, fabric, satin metal, lacquer, etched glass, and opal diffusers each have a defined role. Put brass where a part looks machined, handled, or framed. Use satin values on large surfaces and reserve neon for small lenses or status strips. Treat bevel and shadow as different value planes before adding texture. Prefer broad continuous forms and a few built-up hero props to repeating every detail throughout a room.
+
+### Light, animation, and effects
+
+- Light the path and face first. The Terminal has warm practical pools with cool fill. Use location-specific daylight, atmosphere, and tint to establish the world. Critical routes and objectives remain readable with post-processing off. Measure from the default player camera.
+- Keep memory animation slow and mechanical. Color has a stable state after a choice, paired with a label. The engine and relay figures may rotate, but only around clearly attached pivots. Never add rapid flashes. Give the moving door one clear acceleration and settle within the existing timing.
+- Use motion to confirm an event. The gate opens, an active socket fills, or a ledger wakes. During exploration, ambient motion stays secondary to the player. Reduced effects removes optional bloom and costly cosmetic motion. Reduced visual motion suppresses optional transition treatments. Objective motion remains available where it is part of gameplay.
+- Prefer finite short effects and a couple of active local accents per focal area. Give effect geometry no collision, touch, or query. Small decorative parts generally cast no shadows. Avoid a light per repeated prop, multiple fullscreen filters, and indefinite particles on inactive floors. Check CPU and GPU timing on actual low-end mobile hardware. [Roblox light sources](https://create.roblox.com/docs/effects/light-sources), [post-processing](https://create.roblox.com/docs/environment/post-processing-effects), [performance](https://create.roblox.com/docs/performance-optimization/improve)
+
+## Destination looks
+
+Every map has an arrival view, a route landmark, a distinctive objective station, and an exit or recall that reads at a glance. The gate language belongs to elevator-made equipment. Each destination retains its own architectural logic.
+
+| Destination | Arrival and architecture | Materials, light, and interaction |
+| --- | --- | --- |
+| **001 · Giant Supermarket** | Pantry Planet is a miniature person’s view of a giant midcentury grocery. Oversized carton graphics, grocery shelving, and checkout signs make the scale legible. | Warm paper, coral merchandising bands, mint freezer cases, terrazzo and chrome. Broad retail light with a cooler back wall. Three mint cell signals and an identifiable brass power coupler. Hazard crossing marks retain stripe and text cues. |
+| **002 · Zero-G Diner** | A streamline space restaurant with broad observation glass, cream and seafoam architecture, coral booths, and a planet at the far end. | Brushed chromium, checker accents, menu boards, kitchen stations, and floating ingredients. Use soft warm counter light and cool window light. Food name, silhouette, and matching station color work together. |
+| **003 · Floating Castle** | Pale stone towers and a crown island above clouds, with slender bridges and a readable eclipse silhouette. | Blue sky fill, sage terraces, royal dusk bands, and different icon shapes for Moon, Comet, and Crown. Preserve each crossing edge and make route markings visible against rock and cloud. |
+| **004 · Glitched Arcade** | A retro arcade with layered cabinet banks, a dark carpet rhythm, and a conspicuous scoreboard that looks wrong. | Ink violet, dusty raspberry, cyan cabinet glass, and warm amber task cues. Use steady indicator changes and slow visual drift. Diamond panels need shape and readable labels in the saturated room. |
+| **005 · Moon Station** | Broad chalk terrain, orange-striped habitation equipment, and an unmistakable radio dish against the horizon. | Powder stone, cool steel, safety amber, and lightly washed moonlight. Use operational markings and different equipment silhouettes to distinguish repair stations from scenery. |
+| **Final · Forgotten Garden** | An overgrown opal sanctuary with a garden axis, veil-like canopy shapes, and a heartseed shrine. | Pale sage, lagoon water, and opal-pink highlights. Keep the gate and dormant heart visible on the main path. Let the pool and heartseed change with completion. |
+| **Final · Collector’s Vault** | A stepped vault mouth leads through a gallery toward a central cataloging mechanism and its ledger. | Ink plum, amethyst, ivory, and antiqued gold. Glass display volumes establish depth and keep the route clear. The visible ledger sits in a warm pool. Unlisted shelves use a subtler material contrast. |
+| **Final · Broken Floor** | A service gantry frames the exposed flywheel and fractured engine housing. | Iron, oxidized red, ember, and cool work lamps. Keep task labels crisp against the damaged surroundings. Progress visibly stabilizes machinery. |
+
+## Interface and collection system
+
+**Journey HUD.** A compact objective slip hugs one upper edge. A separate clock and context control use the opposite edge where width allows. The center stays clear for avatars, prompts, and the next landmark. In the Terminal, the same controls can expose the full navigation set. On a phone, controls use a safe area and generous tap targets. On gamepad, D-pad navigation and focus indication follow reading order. Floor number, progress, time, and vote status use text as well as color.
+
+**Vote and record.** Show the two choices, their consequences, and the time remaining with a small dock. Keep the view usable while the dock is open. Use **Final destination** for the ending. Journey Record opens with the ending, result, token gain, and replay. Expand route and remembered choices to see details. Preserve scroll and focus when state updates.
+
+**Archive Boutique.** Display objects like acquisitions in an exhibit. Use a dark lacquer frame, brass rules, warm light, and object-specific colors. Put visual preview, ownership, equipment, and purchase control in that order. Keep entitlement and localized pricing behavior with the current systems. Rarity decoration and disabled labels stay subordinate to the control state.
+
+**Explorer’s Journal.** Give it the treatment of an expedition field book with warm rules, ledger headings, numbered records, and subdued unknown entries. Keep rarity and memory colors legible against the page. Show progress before long collection details. VIP features add ornament within the same grid.
+
+**Personal showrooms.** Default cabins carry the Terminal’s brass and midnight palette. Theme materials and lighting change the room’s character while keeping the door and souvenir display easy to recognize. Use a readable owner nameplate and a single focal plinth. Invitations, equip and return actions keep the same button language as the Boutique.
+
+**Companions and premium cosmetics.** Treat each as an individual artifact with a distinctive silhouette. Use restrained emissive highlights, small contrasting core shapes, and the archive frame in previews. Equipped companions and trails sit outside the player’s view of the next interaction. Cosmetic ownership and release gates follow the existing catalog.
+
+## Art review and release gates
+
+1. Capture the default camera at spawn, just inside the car, and at the first view of each world. Compare a narrow-phone viewport and a wide PC viewport. The landmark should read with captions hidden and with graphics quality low.
+2. Test at least one path from arrival through the last required interaction in every world. Inspect new geometry for collision, shadow obstruction, clipping, and unreachable prompts. Compare an unmodified backup when a traversal question arises.
+3. Test dark environments at low graphics and reduced effects. Protect the route, the face of the avatar, and the objective. Add light through material value and bounded fixtures before adding more post effects.
+4. Check native Roblox touch insets and controller focus, including the vote dock, results replay, Boutique preview and equipment, and settings. Time a full journey and make sure the destination label changes at the ending.
+5. Keep one dominant palette and silhouette per new world. Store the palette and scene treatment with the code. Document asset source and license before importing anything. This pass uses authored procedural geometry, materials, and UI. Original ambient and mechanical sound design remains a production item.
+
+The implementation and the [visual regression checklist](VISUAL_REGRESSION.md) are the reference for a new floor or interface. Revisions to the game’s identity should update this document and the shared art tokens together.
+
+## Meridian Lights playtest rules
+
+Use stepped opal fins to lead the eye to the terminal doors. Echo that warm material above the cabin panels. Mark both approaches to each destination gate with the destination name and its signal color. Keep nearby world labels within 154 screen pixels in width. In the market, repeat package graphics on the faces players walk past and turn shelf tickets toward the aisle. Pair crossing status colors with explicit words for safe passage and danger.
+For crossings, place the same text signal on both approaches. Update both faces, the HUD, and lane markings on each phase change so a returning carrier receives the same warning as an outbound runner.
+
+===== END FILE: docs/VISUAL_DESIGN_BIBLE.md =====
+
+===== BEGIN FILE: docs/VISUAL_REGRESSION.md =====
+# Visual overhaul change log and Studio checklist
+
+## What changed
+
+- **Terminal and lift.** The stepped Meridian Gate, opal lighting, brass door inlays, mirrored floor registers, and animated Memory Core create one recognizable elevator. The Boutique, Showrooms, and VIP lounge have dedicated landmarks and coordinated material sets.
+- **Worlds.** Zero-G Diner and the Collector’s Vault established the first destination references. The remaining maps received new landmarks, surface treatments, and local lighting. Wayfinding and interactive scenery share a smaller instrument and sign treatment. Decorative scenery uses reduced shadow and collision cost.
+- **Interface.** The mission HUD separates objective and time, while navigation collapses during play. Voting uses a small dock. Journey Record surfaces the ending, tokens, and replay above expandable details. The Journal, Boutique, showroom controls, and cosmetic previews share the archive design language.
+- **Build.** The same Rojo project contains the visual changes. The original place and the verified pre-overhaul backup are separate from the updated build. No external models, textures, sound files, or scripts were imported.
+
+## Automated checks
+
+The source is compiled with the Luau compiler and the place is built with Rojo. The build check confirms each script’s class, location, and exact source. The mocked regression tests cover the journey lifecycle, per-player destination and recall routing, all five missions and three endings, memory consequences, secret rewards, persistence and checkout guards. Additional presentation checks exercise the Terminal door endpoints and core palette, and the client layout and navigation where supported by the mocks. See the [base acceptance matrix](TESTING.md) for the original gameplay cases.
+
+These tests do not render Roblox’s lighting or simulate the real camera, collisions, input devices, and live services. Use the steps below for those checks.
+
+## Open the visual build
+
+1. In Roblox Studio, use **File → Open from File** and choose **The Last Elevator - Visual Overhaul.rbxlx**.
+2. Open **Output** from the Window menu. Press **F5** to Play as a client. The environment is assembled at runtime.
+3. Run one normal four-floor journey before enabling test overrides. To quickly revisit a particular world in Studio, edit **ReplicatedStorage → Shared → Config → Studio**. Set `FastTransitions = true` and choose `ForceFloors`, such as `{ "diner", "market", "castle", "arcade" }` or `{ "moon", "diner", "castle", "arcade" }`. Set `ForceEnding` to `"garden"`, `"vault"`, or `"broken"` for repeatable final-destination checks. Clear the overrides for normal pacing.
+
+## Visual acceptance
+
+| Check | What to look for |
+| --- | --- |
+| **Terminal first view** | Stand at spawn and face the lift. The doorway, circular dial, and three-ray mark should read before the social bays. The path stays clear and the Boutique, Showrooms, and VIP entrances are recognizable in peripheral vision. |
+| **Lift and memory** | Verify that leaf details stay attached as both doors close and reopen. Watch the interior core before voting and after each memory theme. Check that light, physical movement, and the text indicator agree. Look for clipping on the inner panels and doors. |
+| **Diner reference** | From arrival, see the booths and observation window without a menu obscuring them. Verify all three ingredients and stations can still be reached and distinguished by name and shape. Check partitions, low gravity, and the service hatch route. |
+| **Vault reference** | Walk through the entrance and around the displays to the ledger. Check the shelf puzzle and discovery before signing. The centerpiece should be apparent on arrival and ledger, shelves, and reward should still resolve in order. |
+| **Other worlds** | Identify the giant supermarket cartons and trolley, Castle skyline and bridge edges, Arcade cabinet banks and diamond panels, Moon dish and route, Garden heartseed, and Broken Floor flywheel without opening the HUD. Walk each route and verify that newly dressed scenery never occludes a required prompt. |
+| **Scene isolation** | Run **Server & Clients** with two players. Keep one client in the lobby while the other starts a mission. Check that their environments keep different lighting, and that pressing Return or automatic recall restores Terminal lighting. |
+| **HUD and menus** | Compare a full desktop view, a narrow phone, and a tablet in the Studio device emulator. Read floor, objective, progress and timer from the spawn camera. Keep Roblox’s own controls clear. The ending should read **Final destination**. Open and close Journal, Boutique, Showrooms and Settings on all sizes. |
+| **Voting and replay** | Vote with keyboard, touch, and controller. Check focus, countdown, choice highlight, and outcome feedback. Confirm the ending, tokens, and replay are visible before route and choice details. Expand each detail section on a short screen. |
+| **Collection presentation** | Preview one companion, trail, and cabin. Test earned inventory equip and unequip. Invite a guest into a showroom, show a souvenir, then return to the Terminal. Check a VIP preview in an eligible local test profile. |
+| **Effects and performance** | Compare graphics quality 1, 4, and 8, then enable Reduce cosmetic effects and Reduce visual motion. Mission objects and routes stay readable with optional effects off. Play two journeys on a physical lower-end phone and check frame time, memory, and instances between transitions. |
+
+Use **Shift+F5** to stop each local playtest. Audio remains a documented production item. The local test and built-in cosmetic preview flow leave real purchase prompts disabled.
+
+===== END FILE: docs/VISUAL_REGRESSION.md =====
+
+===== BEGIN FILE: src/shared/ArtDirection.luau =====
+local C = Color3.fromRGB
+
+local Art = {
+	Palette = {
+		midnight = C(16, 22, 38),
+		raised = C(25, 36, 58),
+		brass = C(207, 173, 114),
+		ivory = C(246, 233, 207),
+		oxblood = C(82, 40, 51),
+		patina = C(85, 169, 158),
+		muted = C(173, 184, 199),
+	},
+	Memory = {
+		neutral = C(230, 188, 125),
+		compassion = C(119, 201, 239),
+		discovery = C(199, 162, 235),
+		risk = C(255, 147, 124),
+	},
+}
+
+-- Each scheme controls local ambient fill, sky time, and a restrained finishing grade.
+local function scene(time, ambient, outdoors, intensity, exposure, tint, saturation, bloom)
+	return {
+		clock = time,
+		lighting = {
+			Ambient = ambient,
+			OutdoorAmbient = outdoors,
+			Brightness = intensity,
+			ExposureCompensation = exposure,
+		},
+		grade = { TintColor = tint, Contrast = 0.035, Saturation = saturation },
+		bloom = bloom,
+	}
+end
+
+Art.Scenes = {
+	terminal = scene(20.2, C(153, 148, 166), C(146, 151, 174), 2.15, 0.32, C(255, 249, 241), -0.02, 0.10),
+	market = scene(13.8, C(146, 137, 125), C(181, 175, 155), 2.25, 0.12, C(255, 249, 235), 0.04, 0.08),
+	diner = scene(19.1, C(146, 137, 142), C(142, 166, 183), 2.35, 0.16, C(255, 250, 245), 0.06, 0.14),
+	castle = scene(15.2, C(140, 146, 172), C(167, 194, 213), 2.35, 0.13, C(244, 250, 255), 0.02, 0.07),
+	arcade = scene(20.7, C(132, 116, 148), C(137, 131, 163), 1.9, 0.11, C(253, 245, 255), 0.06, 0.13),
+	moon = scene(19.5, C(138, 145, 158), C(158, 177, 191), 2.2, 0.14, C(243, 250, 255), -0.08, 0.08),
+	garden = scene(7.8, C(154, 154, 154), C(168, 193, 180), 2.3, 0.17, C(251, 255, 244), 0.06, 0.12),
+	vault = scene(20.4, C(144, 124, 147), C(153, 139, 166), 2.15, 0.16, C(255, 245, 248), 0.02, 0.15),
+	broken = scene(20.7, C(135, 123, 136), C(145, 140, 152), 2.05, 0.12, C(255, 241, 235), -0.02, 0.15),
+}
+
+return Art
+
+===== END FILE: src/shared/ArtDirection.luau =====
+
+===== BEGIN FILE: src/shared/Catalog.luau =====
+-- Public catalog. Product identifiers live in ServerScriptService.PurchasesConfig.
+local Catalog = {}
+
+Catalog.Items = {
+	{ id = "rookieGlow", kind = "trail", name = "Rookie's Glow", description = "A warm amber ribbon for explorers who complete three floors.", color = Color3.fromRGB(255, 203, 118), release = true, unlock = "Complete 3 floors" },
+	{ id = "forgottenStar", kind = "trail", name = "Forgotten Star", description = "Soft violet stardust brought back from a hidden destination.", color = Color3.fromRGB(195, 166, 255), release = true, unlock = "Discover a journey ending" },
+	{ id = "sparkRunner", kind = "trail", name = "Spark Runner", description = "Electric sparks follow each stride.", color = Color3.fromRGB(121, 230, 255), release = true, targetRobux = 79 },
+	{ id = "pixelGlitch", kind = "trail", name = "Pixel Glitch", description = "Digital fragments break away in motion.", color = Color3.fromRGB(255, 113, 196), release = true, targetRobux = 149 },
+	{ id = "starlight", kind = "trail", name = "Starlight", description = "Golden constellations trace your path.", color = Color3.fromRGB(255, 234, 158), release = true, targetRobux = 249 },
+	{ id = "blackHole", kind = "trail", name = "Black Hole", description = "Dark cosmic particles spiral in your wake.", color = Color3.fromRGB(155, 101, 255), release = false, targetRobux = 449 },
+	{ id = "quantumRift", kind = "trail", name = "Quantum Rift", description = "A moving trail of dimensional portals.", color = Color3.fromRGB(90, 255, 223), release = false, targetRobux = 599 },
+
+	{ id = "paperLantern", kind = "companion", name = "Paper Lantern", description = "A handmade lantern with a gentle floating light.", color = Color3.fromRGB(255, 187, 111), release = true, unlock = "Complete 5 journeys" },
+	{ id = "clockwork", kind = "companion", name = "Little Clockwork", description = "A wind-up friend with a surprisingly lively gait.", color = Color3.fromRGB(226, 187, 116), release = true, unlock = "Solve a hidden puzzle" },
+	{ id = "nib", kind = "companion", name = "Nib", description = "A tiny slime that bounces along behind you.", color = Color3.fromRGB(109, 245, 164), release = true, targetRobux = 249 },
+	{ id = "orbit", kind = "companion", name = "Orbit", description = "A hovering robot with a rotating instrument ring.", color = Color3.fromRGB(113, 217, 255), release = true, targetRobux = 399 },
+	{ id = "mothlight", kind = "companion", name = "Mothlight", description = "A luminous magical moth.", color = Color3.fromRGB(255, 211, 154), release = false, targetRobux = 499 },
+	{ id = "nebula", kind = "companion", name = "Nebula", description = "A curious alien with a body full of stars.", color = Color3.fromRGB(188, 140, 255), release = false, targetRobux = 699 },
+	{ id = "aurelius", kind = "companion", name = "Aurelius", description = "A celestial dragon with luminous wings and a flowing tail.", color = Color3.fromRGB(255, 199, 104), release = false, targetRobux = 999 },
+
+	{ id = "rusted", kind = "theme", name = "Rusted Elevator", description = "A weathered industrial cabin with warm task lamps.", color = Color3.fromRGB(193, 129, 83), release = true, tokenPrice = 300 },
+	{ id = "retroMotel", kind = "theme", name = "Retro Motel", description = "A vintage cabin with walnut trim and soft, warm lighting.", color = Color3.fromRGB(244, 151, 122), release = true, targetRobux = 299 },
+	{ id = "neonCircuit", kind = "theme", name = "Neon Circuit", description = "A cyberpunk cabin traced in electric light.", color = Color3.fromRGB(111, 252, 242), release = false, targetRobux = 499 },
+	{ id = "deepSea", kind = "theme", name = "Deep Sea", description = "A submerged cabin with deep blue lighting.", color = Color3.fromRGB(101, 173, 252), release = false, targetRobux = 799 },
+	{ id = "celestialPalace", kind = "theme", name = "Celestial Palace", description = "A luminous palace cabin with gilded celestial architecture.", color = Color3.fromRGB(255, 220, 134), release = false, targetRobux = 1299 },
+
+	{ id = "archivistTitle", kind = "title", name = "Archivist", description = "A title awarded for completing the five-floor collection.", color = Color3.fromRGB(196, 180, 255), release = true, unlock = "Discover all 5 floors" },
+	{ id = "vipTitle", kind = "title", name = "VIP Explorer Title", description = "A gold title for VIP Explorers.", color = Color3.fromRGB(255, 212, 115), release = true, unlock = "VIP Explorer pass" },
+	{ id = "vipExplorer", kind = "pass", name = "VIP Explorer", description = "Gold nameplate, exclusive journal design, four visual emotes, a title, and a social lounge.", color = Color3.fromRGB(255, 212, 115), release = false, targetRobux = 699 },
+	{ id = "masterCurator", kind = "pass", name = "Master Curator", description = "An ornate journal, souvenir displays, lighting presets, an emote, and cabin decorations.", color = Color3.fromRGB(200, 154, 255), release = false, targetRobux = 1299 },
+
+	{ id = "starterGlow", kind = "bundle", name = "Starter Glow", description = "Spark Runner and Nib in one permanent collection.", color = Color3.fromRGB(109, 230, 191), release = true, targetRobux = 269, contents = { "sparkRunner", "nib" } },
+	{ id = "cosmicDuo", kind = "bundle", name = "Cosmic Duo", description = "Starlight and Orbit in one permanent collection.", color = Color3.fromRGB(175, 172, 255), release = true, targetRobux = 549, contents = { "starlight", "orbit" } },
+	{ id = "royalCollection", kind = "bundle", name = "Royal Collection", description = "Black Hole, Aurelius, and Celestial Palace in one permanent collection.", color = Color3.fromRGB(255, 203, 115), release = false, targetRobux = 2299, contents = { "blackHole", "aurelius", "celestialPalace" } },
+}
+
+Catalog.ById = {}
+for _, item in Catalog.Items do
+	Catalog.ById[item.id] = item
+end
+
+return Catalog
+
+===== END FILE: src/shared/Catalog.luau =====
+
+===== BEGIN FILE: src/shared/Config.luau =====
+local Config = {
+	Capacity = 8,
+	FloorCount = 4,
+	LobbySeconds = 16,
+	TravelSeconds = 4,
+	ReturnSeconds = 9,
+	VoteSeconds = 18,
+	ResultsSeconds = 21,
+	AnalyticsEnabled = false,
+	Studio = {
+		ReferenceFloor = "", -- Set to "market" for the isolated cargo trial; ignored outside Studio.
+		-- Use a short sequence or force a branch during a local Studio test.
+		ForceFloors = {},
+		ForceEnding = "",
+		FastTransitions = false,
+	},
+}
+
+Config.Floors = {
+	market = { number = "001", name = "The Giant Supermarket", category = "transport", difficulty = 1, seconds = 165, objective = "Carry three cells to POWER. Watch CROSS / SWEEP; use the brake or open the safe aisle." },
+	diner = { number = "002", name = "Zero-G Diner", category = "delivery", difficulty = 2, seconds = 115, objective = "Catch floating ingredients and take them to the matching kitchen stations." },
+	castle = { number = "003", name = "The Floating Castle", category = "puzzle", difficulty = 2, seconds = 120, objective = "Read the gate inscription and activate the three mechanisms in order." },
+	arcade = { number = "004", name = "The Glitched Arcade", category = "survival", difficulty = 3, seconds = 115, objective = "Find the diamond panels. Get into position before starting the sync timer." },
+	moon = { number = "005", name = "The Moon Station", category = "repair", difficulty = 2, seconds = 120, objective = "Restore power to the research transmitter and send a signal." },
+}
+
+Config.FloorOrder = { "market", "diner", "castle", "arcade", "moon" }
+
+Config.Endings = {
+	garden = { number = "∞", name = "The Forgotten Garden", seconds = 45, objective = "Follow the garden path and awaken the heart of the grove." },
+	vault = { number = "∞", name = "The Collector’s Vault", seconds = 65, objective = "Explore the archive and sign the collector’s ledger." },
+	broken = { number = "×", name = "The Broken Floor", seconds = 75, objective = "Repair the elevator’s damaged engine before the signal fails." },
+}
+
+Config.Votes = {
+	{
+		title = "A signal beneath the floor",
+		objective = "The elevator detects a stranded maintenance creature and an untested maintenance route.",
+		choices = {
+			{ id = "rescue", theme = "compassion", label = "Rescue the creature", description = "The creature will stabilize hazards and help with the next crossing." },
+			{ id = "shortcut", theme = "risk", label = "Take the service route", description = "Open a shortcut and give up the creature’s help." },
+		},
+	},
+	{
+		title = "An impossible reflection",
+		objective = "An artifact appears in the mirror beside a damaged archive scanner.",
+		choices = {
+			{ id = "artifact", theme = "discovery", label = "Recover the artifact", description = "Unlock a hidden archive interaction on a later floor." },
+			{ id = "scan", theme = "compassion", label = "Stabilize the scanner", description = "Mark later points of interest with an elevator signal." },
+		},
+	},
+	{
+		title = "The failing regulator",
+		objective = "The elevator can divert power to its repair system or push the core past its limits.",
+		choices = {
+			{ id = "repair", theme = "compassion", label = "Repair the regulator", description = "Restore equipment on the final floor and give the engine a safer power supply." },
+			{ id = "overclock", theme = "risk", label = "Overclock the core", description = "Speed up the elevator and shorten the next floor’s mission timer." },
+		},
+	},
+}
+
+return Config
+
+===== END FILE: src/shared/Config.luau =====
+
+===== BEGIN FILE: src/server/Purchases.luau =====
+local MarketplaceService = game:GetService("MarketplaceService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local Purchases = {}
+local PROMPT_SECONDS = 180
+local RESERVATION_SECONDS = 900
+local WAITING = Enum.ProductPurchaseDecision.NotProcessedYet
+local GRANTED = Enum.ProductPurchaseDecision.PurchaseGranted
+
+local function validId(id)
+	return type(id) == "number" and id >= 1 and id <= 9007199254740991 and id % 1 == 0
+end
+
+local function registerOffers(source, catalog, bundles)
+	local counts = {}
+	for key, id in source do
+		local item = catalog.ById[key]
+		if item and item.targetRobux and (item.kind == "bundle") == bundles and validId(id) then
+			counts[id] = (counts[id] or 0) + 1
+		end
+	end
+	local byItem, byId = {}, {}
+	for key, id in source do
+		local item = catalog.ById[key]
+		if item and item.targetRobux and (item.kind == "bundle") == bundles and validId(id) then
+			if counts[id] == 1 then
+				byItem[key] = id
+				byId[id] = item
+			else
+				warn("[Last Elevator] Duplicate marketplace ID is disabled:", id)
+			end
+		end
+	end
+	return byItem, byId
+end
+
+function Purchases.new(config, catalog, callbacks)
+	local passIds, passById = registerOffers(config.PassIds, catalog, false)
+	local bundleIds, bundleById = registerOffers(config.BundleIds, catalog, true)
+	local activeOffers = {}
+	local receiptProducts = {}
+
+	for id, item in bundleById do
+		receiptProducts[id] = { name = item.name, id = item.id, contents = item.contents }
+	end
+	for id, contents in config.RetiredBundleContents do
+		if validId(id) and type(contents) == "table" and #contents > 0 then
+			if receiptProducts[id] then
+				warn("[Last Elevator] Use distinct IDs for active and retired bundle products:", id)
+			else
+				local valid = true
+				for _, key in contents do
+					local item = catalog.ById[key]
+					if not item or item.kind == "bundle" then
+						valid = false
+						break
+					end
+				end
+				if valid then
+					receiptProducts[id] = { name = "Archive Bundle", contents = table.clone(contents) }
+				end
+			end
+		end
+	end
+	for _, item in catalog.Items do
+		if item.release and passIds[item.id] then
+			activeOffers[item.id] = passIds[item.id]
+		elseif item.release and config.EnableBundles and bundleIds[item.id] and not config.RetiredBundleContents[bundleIds[item.id]] then
+			local fullyConfigured = true
+			for _, key in item.contents do
+				if not passIds[key] or not catalog.ById[key].release then
+					fullyConfigured = false
+					break
+				end
+			end
+			if fullyConfigured then
+				activeOffers[item.id] = bundleIds[item.id]
+			end
+		end
+	end
+
+	local function activeReservation(profile)
+		local reservation = profile.data.pendingBundle
+		return reservation and not profile.data.owned[reservation.id] and os.time() - reservation.at < RESERVATION_SECONDS
+	end
+
+	local function activePrompt(profile)
+		local prompt = profile.pendingPrompt
+		if prompt and os.clock() - prompt.at < PROMPT_SECONDS then
+			return prompt
+		end
+		return nil
+	end
+
+	local function ownershipReason(profile, item)
+		if callbacks.owns(profile, item.id) then
+			return "Already owned."
+		end
+		if item.contents then
+			for _, key in item.contents do
+				if callbacks.owns(profile, key) then
+					return "Includes an item you already own."
+				end
+			end
+		end
+		return nil
+	end
+
+	local function blockedReason(profile, item)
+		local overlap = ownershipReason(profile, item)
+		if overlap then
+			return overlap
+		end
+		if activeReservation(profile) then
+			return "An earlier bundle purchase is still settling."
+		end
+		if activePrompt(profile) or profile.purchaseChecking then
+			return "A purchase prompt is already open."
+		end
+		return nil
+	end
+
+	local function offers(profile)
+		if not config.Enabled or RunService:IsStudio() or profile.status ~= "ready" or profile.closing then
+			return {}, {}
+		end
+		local blocked = {}
+		for id in activeOffers do
+			blocked[id] = blockedReason(profile, catalog.ById[id])
+		end
+		return table.clone(activeOffers), blocked
+	end
+
+	local function verifyPass(profile, itemId)
+		if profile.closing or profile.player.Parent ~= Players or profile.player.UserId <= 0 then
+			return nil
+		end
+		local ok, owned = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, profile.player.UserId, passIds[itemId])
+		if not ok or profile.closing then
+			return nil
+		end
+		-- A verification that was already in flight cannot undo a completed purchase.
+		profile.passOwned[itemId] = profile.passOwned[itemId] == true or owned == true
+		return profile.passOwned[itemId]
+	end
+
+	local function refresh(profile)
+		for id in passIds do
+			task.spawn(function()
+				local owned
+				for attempt = 1, 3 do
+					owned = verifyPass(profile, id)
+					if owned ~= nil or profile.closing then
+						break
+					end
+					task.wait(attempt)
+				end
+				if owned then
+					callbacks.publish(profile)
+				end
+			end)
+		end
+	end
+
+	local function reserveBundle(profile, itemId, productId)
+		local reservation = { id = itemId, productId = productId, at = os.time() }
+		return callbacks.persist(profile, false, function(snapshot)
+			snapshot.pendingBundle = reservation
+			return function(data)
+				data.pendingBundle = reservation
+			end
+		end)
+	end
+
+	local function clearReservation(profile, productId)
+		return callbacks.persist(profile, false, function(snapshot)
+			local pending = snapshot.pendingBundle
+			if not pending or pending.productId ~= productId then
+				return nil
+			end
+			snapshot.pendingBundle = nil
+			return function(data)
+				data.pendingBundle = nil
+			end
+		end)
+	end
+
+	local function prompt(profile, item)
+		local configured = offers(profile)
+		local robloxId = configured[item.id]
+		if not robloxId then
+			return false, "Robux purchases for this item are unavailable."
+		end
+		local blocked = blockedReason(profile, item)
+		if blocked then
+			return false, blocked
+		end
+		profile.purchaseChecking = true
+		local isBundle = item.kind == "bundle"
+		for _, id in (item.contents or { item.id }) do
+			local owned = verifyPass(profile, id)
+			if owned == nil or owned or callbacks.owns(profile, id) then
+				profile.purchaseChecking = false
+				callbacks.publish(profile)
+				if owned or callbacks.owns(profile, id) then
+					return false, "This offer includes a cosmetic you already own."
+				end
+				return false, "Roblox could not verify ownership. Try again in a moment."
+			end
+		end
+		if profile.closing or profile.status ~= "ready" then
+			profile.purchaseChecking = false
+			return false, "The archive must be able to save purchases."
+		end
+		blocked = ownershipReason(profile, item)
+		if blocked then
+			profile.purchaseChecking = false
+			callbacks.publish(profile)
+			return false, blocked
+		end
+		if isBundle and not reserveBundle(profile, item.id, robloxId) then
+			profile.purchaseChecking = false
+			callbacks.publish(profile)
+			return false, "The bundle could not be reserved safely."
+		end
+		blocked = ownershipReason(profile, item)
+		if profile.closing or blocked then
+			if blocked and isBundle and not profile.closing then
+				clearReservation(profile, robloxId)
+			end
+			profile.purchaseChecking = false
+			callbacks.publish(profile)
+			return false, blocked or "The player session closed."
+		end
+		profile.pendingPrompt = { id = robloxId, bundle = isBundle, at = os.clock() }
+		profile.purchaseChecking = false
+		local call = if isBundle then MarketplaceService.PromptProductPurchase else MarketplaceService.PromptGamePassPurchase
+		local ok, reason = pcall(call, MarketplaceService, profile.player, robloxId)
+		if not ok then
+			if isBundle then
+				clearReservation(profile, robloxId)
+			end
+			profile.pendingPrompt = nil
+			callbacks.publish(profile)
+			warn("[Last Elevator] Marketplace prompt could not open:", reason)
+			return false, "Roblox could not open this purchase prompt."
+		end
+		callbacks.publish(profile)
+		return true, "Roblox purchase prompt opened."
+	end
+
+	MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, wasPurchased)
+		local profile = callbacks.sessions[player]
+		local item = passById[passId]
+		if not profile or not item then
+			return
+		end
+		local current = profile.pendingPrompt
+		if wasPurchased then
+			local owned
+			for attempt = 1, 3 do
+				owned = verifyPass(profile, item.id)
+				if owned or profile.closing then
+					break
+				end
+				task.wait(attempt)
+			end
+			if owned then
+				callbacks.notice(profile, item.name .. " added to your inventory.")
+			else
+				callbacks.notice(profile, "Roblox is still verifying this pass. Rejoin to refresh ownership.")
+			end
+		end
+		if current and not current.bundle and current.id == passId and profile.pendingPrompt == current then
+			profile.pendingPrompt = nil
+		end
+		callbacks.publish(profile)
+	end)
+
+	MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, productId, promptReportedPurchase)
+		local player = Players:GetPlayerByUserId(userId)
+		local profile = if player then callbacks.sessions[player] else nil
+		local current = if profile then profile.pendingPrompt else nil
+		if current and current.bundle and current.id == productId and not promptReportedPurchase then
+			-- This event only closes a canceled prompt. Entitlements come from receipts.
+			clearReservation(profile, productId)
+			if profile.pendingPrompt == current then
+				profile.pendingPrompt = nil
+			end
+			callbacks.publish(profile)
+		end
+	end)
+
+	MarketplaceService.ProcessReceipt = function(receipt)
+		local product = receiptProducts[receipt.ProductId]
+		local purchaseId = receipt.PurchaseId
+		if not product or type(purchaseId) ~= "string" or #purchaseId > 100 then
+			return WAITING
+		end
+		local player = Players:GetPlayerByUserId(receipt.PlayerId)
+		if not player then
+			return WAITING
+		end
+		local deadline = os.clock() + 18
+		local profile = callbacks.sessions[player]
+		while player.Parent == Players and (not profile or profile.status == "loading") and os.clock() < deadline do
+			task.wait(0.25)
+			profile = callbacks.sessions[player]
+		end
+		if not profile or not profile.lease or profile.closing then
+			return WAITING
+		end
+		if profile.data.receipts[purchaseId] then
+			return GRANTED
+		end
+		local newlyRecorded = false
+		local saved = callbacks.persist(profile, false, function(snapshot)
+			newlyRecorded = not snapshot.receipts[purchaseId]
+			snapshot.receipts[purchaseId] = true
+			for _, key in product.contents do
+				snapshot.owned[key] = true
+			end
+			if product.id then
+				snapshot.owned[product.id] = true
+			end
+			if snapshot.pendingBundle and snapshot.pendingBundle.productId == receipt.ProductId then
+				snapshot.pendingBundle = nil
+			end
+			return function(data)
+				data.pendingBundle = snapshot.pendingBundle
+			end
+		end)
+		if not saved then
+			return WAITING
+		end
+		local current = profile.pendingPrompt
+		if current and current.bundle and current.id == receipt.ProductId then
+			profile.pendingPrompt = nil
+		end
+		if newlyRecorded then
+			callbacks.notice(profile, product.name .. " added to your inventory.")
+		end
+		callbacks.publish(profile)
+		return GRANTED
+	end
+
+	return { Offers = offers, Prompt = prompt, Refresh = refresh }
+end
+
+return Purchases
+
+===== END FILE: src/server/Purchases.luau =====
+
+===== BEGIN FILE: src/server/PurchasesConfig.luau =====
+-- Enable Studio data only against a separate, private published test experience.
+return {
+	StoreName = "LastElevatorProfiles_v1",
+	StudioData = false,
+
+	-- All prompt gates ship off. Fill the maps with real IDs from Creator Hub.
+	Enabled = false,
+	EnableBundles = false,
+	PassIds = {},
+	BundleIds = {},
+
+	-- Add retired product IDs here if a bundle is ever replaced or removed.
+	-- Keep its original list of item IDs so outstanding receipts can settle.
+	RetiredBundleContents = {},
+
+	-- Ephemeral ownership preview for the owner or explicitly listed Studio testers.
+	StudioTestOwnership = true,
+	StudioTestUserIds = {},
+}
+
+===== END FILE: src/server/PurchasesConfig.luau =====
+
+===== BEGIN FILE: src/server/Profiles.luau =====
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Catalog = require(Shared:WaitForChild("Catalog"))
+local Config = require(Shared:WaitForChild("Config"))
+local ProfileStore = require(script.Parent.ProfileStore)
+local PurchaseConfig = require(script.Parent.PurchasesConfig)
+local Purchases = require(script.Parent.Purchases)
+
+local Profiles = {}
+local sessions = {}
+local changed
+local notify
+local store
+local purchases
+local shuttingDown = false
+
+local AUTOSAVE_SECONDS = 65
+local VERSION = 1
+local MAX_COUNT = 2147483647
+local REWARDS = {
+	floorDiscovery = 4,
+	mission = 22,
+	secret = 12,
+	journey = 30,
+	ending = 18,
+	allFloors = 20,
+	allFloorSecrets = 30,
+	allEndings = 30,
+}
+local SECRETS = {
+	market_origin = true,
+	diner_signal = true,
+	castle_relic = true,
+	arcade_archivist = true,
+	moon_echo = true,
+	vault_index = true,
+	archive_cache = true,
+}
+local EMOTES = { salute = true, spark = true, compass = true, bow = true }
+local LIGHT_PRESETS = { warm = true, ocean = true, stars = true }
+local EQUIP_ATTRIBUTES = {
+	trail = "EquippedTrail",
+	companion = "EquippedCompanion",
+	theme = "EquippedTheme",
+	title = "EquippedTitle",
+}
+local FLAG_FIELDS = { "floors", "missions", "secrets", "endings", "souvenirs", "achievements", "encounters", "owned", "receipts" }
+
+local function isFinite(value)
+	return type(value) == "number" and value == value and math.abs(value) < math.huge
+end
+
+local function count(value)
+	return if isFinite(value) then math.clamp(math.floor(value), 0, MAX_COUNT) else 0
+end
+
+local function validString(value, maximum)
+	return type(value) == "string" and #value <= maximum
+end
+
+local function settingsFor(value)
+	value = if type(value) == "table" then value else {}
+	return {
+		reduceEffects = value.reduceEffects == true,
+		reduceFlashing = value.reduceFlashing == true,
+		audioVolume = if isFinite(value.audioVolume) then math.clamp(value.audioVolume, 0, 1) else 0.7,
+	}
+end
+
+local function normalize(value)
+	if value ~= nil and type(value) ~= "table" then
+		return nil
+	end
+	value = value or {}
+	if value.version ~= nil and value.version ~= VERSION then
+		return nil
+	end
+	local counts = if type(value.counts) == "table" then value.counts else {}
+	local showroom = if type(value.showroom) == "table" then value.showroom else {}
+	local data = {
+		version = VERSION,
+		tokens = count(value.tokens),
+		counts = { floors = count(counts.floors), journeys = count(counts.journeys) },
+		equipped = {},
+		settings = settingsFor(value.settings),
+		showroom = {
+			light = if validString(showroom.light, 16) and LIGHT_PRESETS[showroom.light] then showroom.light else "warm",
+			display = if validString(showroom.display, 80) then showroom.display else "",
+			decor = math.clamp(count(showroom.decor), 1, 3),
+		},
+	}
+	for _, key in FLAG_FIELDS do
+		local flags = {}
+		if type(value[key]) == "table" then
+			for id, enabled in value[key] do
+				if enabled == true and validString(id, 100) then
+					flags[id] = true
+				end
+			end
+		end
+		data[key] = flags
+	end
+	if type(value.equipped) == "table" then
+		for kind in EQUIP_ATTRIBUTES do
+			local id = value.equipped[kind]
+			local item = if validString(id, 64) then Catalog.ById[id] else nil
+			if item and item.kind == kind then
+				data.equipped[kind] = id
+			end
+		end
+	end
+	local pending = value.pendingBundle
+	if type(pending) == "table" and validString(pending.id, 64) and isFinite(pending.productId)
+		and pending.productId > 0 and pending.productId % 1 == 0 and isFinite(pending.at)
+	then
+		data.pendingBundle = { id = pending.id, productId = pending.productId, at = pending.at }
+	end
+	return data
+end
+
+local function owns(profile, id)
+	if not profile then
+		return false
+	end
+	if id == "vipTitle" then
+		return owns(profile, "vipExplorer")
+	end
+	return profile.data.owned[id] == true or profile.passOwned[id] == true or profile.testOwned[id] == true
+end
+
+function Profiles.Owns(player, id)
+	return type(id) == "string" and owns(sessions[player], id)
+end
+
+local function visibleEquipped(profile)
+	local equipped = {}
+	if profile then
+		for kind, id in profile.data.equipped do
+			if owns(profile, id) then
+				equipped[kind] = id
+			end
+		end
+	end
+	return equipped
+end
+
+function Profiles.Snapshot(player)
+	local profile = sessions[player]
+	local data = if profile then profile.data else normalize(nil)
+	local owned = {}
+	if profile then
+		for _, item in Catalog.Items do
+			if owns(profile, item.id) then
+				owned[item.id] = true
+			end
+		end
+	end
+	local offers, blockedOffers = {}, {}
+	if profile and purchases then
+		offers, blockedOffers = purchases.Offers(profile)
+	end
+	local showroom = table.clone(data.showroom)
+	if not owns(profile, "masterCurator") then
+		showroom.light = "warm"
+		showroom.decor = 1
+	end
+	return {
+		status = if profile then profile.status else "loading",
+		tokens = data.tokens,
+		floors = table.clone(data.floors),
+		missions = table.clone(data.missions),
+		secrets = table.clone(data.secrets),
+		endings = table.clone(data.endings),
+		souvenirs = table.clone(data.souvenirs),
+		achievements = table.clone(data.achievements),
+		encounters = table.clone(data.encounters),
+		counts = table.clone(data.counts),
+		owned = owned,
+		equipped = visibleEquipped(profile),
+		settings = table.clone(data.settings),
+		showroom = showroom,
+		studioTest = profile ~= nil and profile.studioTest and profile.status == "studio",
+		canBuy = next(offers) ~= nil,
+		offers = offers,
+		blockedOffers = blockedOffers,
+	}
+end
+
+local function publish(profile)
+	local player = profile.player
+	if profile.closing or player.Parent ~= Players then
+		return
+	end
+	local equipped = visibleEquipped(profile)
+	for kind, attribute in EQUIP_ATTRIBUTES do
+		player:SetAttribute(attribute, equipped[kind] or "")
+	end
+	player:SetAttribute("VIPExplorer", owns(profile, "vipExplorer"))
+	if changed then
+		changed(player, Profiles.Snapshot(player))
+	end
+end
+
+local function giveNotice(profile, message)
+	if notify and not profile.closing and profile.player.Parent == Players then
+		notify(profile.player, message)
+	end
+end
+
+local function grantAchievement(data, id, cosmetic, bonus)
+	if not data.achievements[id] then
+		data.achievements[id] = true
+		data.tokens = math.min(MAX_COUNT, data.tokens + (bonus or 0))
+	end
+	if cosmetic then
+		data.owned[cosmetic] = true
+	end
+end
+
+local function unlock(data)
+	if data.counts.floors >= 3 then
+		grantAchievement(data, "three_floors", "rookieGlow")
+	end
+	if data.counts.journeys >= 5 then
+		grantAchievement(data, "five_journeys", "paperLantern")
+	end
+	local allFloors = true
+	for id in Config.Floors do
+		if not data.floors[id] then
+			allFloors = false
+			break
+		end
+	end
+	if allFloors then
+		grantAchievement(data, "all_floors", "archivistTitle", REWARDS.allFloors)
+	end
+	local secrets = data.secrets
+	if secrets.market_origin and secrets.diner_signal and secrets.castle_relic and secrets.arcade_archivist and secrets.moon_echo then
+		grantAchievement(data, "all_floor_secrets", nil, REWARDS.allFloorSecrets)
+	end
+	if data.secrets.vault_index then
+		grantAchievement(data, "clockwork_puzzle", "clockwork")
+	end
+	if data.endings.garden and data.endings.vault and data.endings.broken then
+		grantAchievement(data, "all_endings", nil, REWARDS.allEndings)
+	end
+end
+
+local function rewardProgress(profile, amount)
+	local data = profile.data
+	local previous = data.tokens
+	data.tokens = math.min(MAX_COUNT, data.tokens + amount)
+	unlock(data)
+	publish(profile)
+	return data.tokens - previous
+end
+
+local function gameplayProfile(player)
+	local profile = sessions[player]
+	if profile and profile.status ~= "loading" and not profile.closing then
+		return profile
+	end
+	return nil
+end
+
+local function rewardRun(profile, runId)
+	if not isFinite(runId) and not validString(runId, 100) then
+		return nil
+	end
+	local run = profile.runs[runId]
+	if not run then
+		run = { missions = {}, finished = false }
+		profile.runs[runId] = run
+		table.insert(profile.runOrder, runId)
+		if #profile.runOrder > 8 then
+			profile.runs[table.remove(profile.runOrder, 1)] = nil
+		end
+	end
+	return run
+end
+
+function Profiles.DiscoverFloor(player, id)
+	local profile = gameplayProfile(player)
+	if not profile or not Config.Floors[id] or profile.data.floors[id] then
+		return 0
+	end
+	profile.data.floors[id] = true
+	return rewardProgress(profile, REWARDS.floorDiscovery)
+end
+
+function Profiles.CompleteFloor(player, id, runId)
+	local profile = gameplayProfile(player)
+	if not profile or not Config.Floors[id] then
+		return 0
+	end
+	local run = rewardRun(profile, runId)
+	if not run or run.finished or run.missions[id] then
+		return 0
+	end
+	run.missions[id] = true
+	profile.data.floors[id] = true
+	profile.data.missions[id] = true
+	profile.data.counts.floors = math.min(MAX_COUNT, profile.data.counts.floors + 1)
+	return rewardProgress(profile, REWARDS.mission)
+end
+
+function Profiles.Discover(player, id)
+	local profile = gameplayProfile(player)
+	if not profile or not SECRETS[id] or profile.data.secrets[id] then
+		return 0
+	end
+	profile.data.secrets[id] = true
+	profile.data.souvenirs[id] = true
+	profile.data.encounters[id] = true
+	return rewardProgress(profile, REWARDS.secret)
+end
+
+function Profiles.FinishJourney(player, endingId, runId)
+	local profile = gameplayProfile(player)
+	if not profile then
+		return 0
+	end
+	local run = rewardRun(profile, runId)
+	if not run or run.finished then
+		return 0
+	end
+	run.finished = true
+	local data = profile.data
+	data.counts.journeys = math.min(MAX_COUNT, data.counts.journeys + 1)
+	local amount = REWARDS.journey
+	if endingId and Config.Endings[endingId] and not data.endings[endingId] then
+		data.endings[endingId] = true
+		data.souvenirs[endingId] = true
+		data.encounters[endingId] = true
+		grantAchievement(data, "ending_" .. endingId, "forgottenStar")
+		amount += REWARDS.ending
+	end
+	return rewardProgress(profile, amount)
+end
+
+-- Acquire the single writer before staging any transaction. Ordinary gameplay may continue
+-- during an I/O yield, so a commit merges only the fields changed by that transaction.
+local function persist(profile, release, transaction, attempts)
+	while profile.saving do
+		task.wait()
+	end
+	if not profile.lease or (profile.closing and not release) then
+		return false
+	end
+	profile.saving = true
+	local snapshot = normalize(profile.data)
+	local onCommit
+	if transaction then
+		onCommit = transaction(snapshot)
+		if not onCommit then
+			profile.saving = false
+			return false
+		end
+	end
+	local saved, reason = ProfileStore.write(profile.lease, snapshot, release, attempts)
+	local foundGrant = false
+	if saved then
+		for id in saved.receipts do
+			profile.data.receipts[id] = true
+		end
+		for id in saved.owned do
+			if not profile.data.owned[id] then
+				profile.data.owned[id] = true
+				foundGrant = true
+			end
+		end
+		if onCommit then
+			onCommit(profile.data)
+		end
+	end
+	local previousStatus = profile.status
+	if release or reason == "lock-lost" then
+		profile.lease = nil
+	end
+	if not release then
+		profile.status = if saved then "ready" elseif profile.lease then "unsaved" else "offline"
+	end
+	profile.saving = false
+	if previousStatus ~= profile.status or foundGrant then
+		publish(profile)
+	end
+	if previousStatus ~= profile.status then
+		if profile.status == "unsaved" then
+			giveNotice(profile, "The archive is having trouble saving. Retrying automatically.")
+		elseif profile.status == "offline" then
+			giveNotice(profile, "This session lost its archive connection. New progress is temporary.")
+		end
+	end
+	if not saved and release then
+		warn("[Last Elevator] Profile close could not confirm a save:", profile.player.UserId, reason)
+	end
+	return saved ~= nil
+end
+
+local function close(profile)
+	if profile.closeStarted then
+		return
+	end
+	profile.closing = true
+	profile.closeStarted = true
+	if profile.status == "loading" then
+		-- The loading coroutine releases any lease it receives after the player leaves.
+		return
+	end
+	if profile.lease then
+		persist(profile, true, nil, 3)
+	end
+	sessions[profile.player] = nil
+end
+
+local function studioTestAllowed(player)
+	if not RunService:IsStudio() or not PurchaseConfig.StudioTestOwnership then
+		return false
+	end
+	local explicit = table.find(PurchaseConfig.StudioTestUserIds, player.UserId) ~= nil
+	local creator = game.CreatorType == Enum.CreatorType.User and game.CreatorId > 0 and game.CreatorId == player.UserId
+	local localSolo = game.PlaceId == 0 and #Players:GetPlayers() == 1 and player.UserId > 0
+	return explicit or creator or localSolo
+end
+
+local function load(player)
+	if sessions[player] or shuttingDown or player.Parent ~= Players then
+		return
+	end
+	local profile = {
+		player = player,
+		status = "loading",
+		data = normalize(nil),
+		passOwned = {},
+		testOwned = {},
+		runs = {},
+		runOrder = {},
+		studioTest = studioTestAllowed(player),
+	}
+	sessions[player] = profile
+	if store and player.UserId > 0 then
+		local lease, reason = ProfileStore.acquire(store, player.UserId, normalize)
+		if lease then
+			profile.lease = lease
+			profile.data = lease.data
+			profile.status = "ready"
+		else
+			profile.status = "offline"
+			if not profile.closing then
+				warn("[Last Elevator] Profile load failed:", player.UserId, reason)
+			end
+		end
+	elseif RunService:IsStudio() then
+		profile.status = "studio"
+	else
+		profile.status = "offline"
+	end
+	if profile.closing or player.Parent ~= Players then
+		profile.closing = true
+		if profile.lease then
+			persist(profile, true)
+		end
+		sessions[player] = nil
+		return
+	end
+	unlock(profile.data)
+	publish(profile)
+	if profile.status == "offline" then
+		giveNotice(profile, "The archive is unavailable. You can play and your progress is temporary this session.")
+	end
+	task.spawn(purchases.Refresh, profile)
+end
+
+local function handleSettings(profile, id, value)
+	if id == "audioVolume" and isFinite(value) and value >= 0 and value <= 1 then
+		profile.data.settings[id] = value
+	elseif (id == "reduceEffects" or id == "reduceFlashing") and type(value) == "boolean" then
+		profile.data.settings[id] = value
+	else
+		return false, "That setting is unavailable."
+	end
+	publish(profile)
+	return true, "Setting saved."
+end
+
+local function handleShowroom(profile, id, value)
+	local showroom = profile.data.showroom
+	if id == "display" and validString(value, 80) and (value == "" or profile.data.souvenirs[value]) then
+		showroom.display = value
+	elseif id == "light" and owns(profile, "masterCurator") and validString(value, 16) and LIGHT_PRESETS[value] then
+		showroom.light = value
+	elseif id == "decor" and owns(profile, "masterCurator") and isFinite(value) and value % 1 == 0 and value >= 1 and value <= 3 then
+		showroom.decor = value
+	else
+		return false, "That decoration is unavailable."
+	end
+	publish(profile)
+	return true, "Showroom updated."
+end
+
+local function handleEmote(profile, id)
+	if not EMOTES[id] or not owns(profile, "vipExplorer") then
+		return false, "This emote is available to VIP Explorers."
+	end
+	local now = workspace:GetServerTimeNow()
+	if now < (profile.lastEmote or 0) + 2 then
+		return false, "Give the emote a moment to finish."
+	end
+	profile.lastEmote = now
+	profile.player:SetAttribute("ElevatorEmote", id .. ":" .. tostring(now))
+	return true
+end
+
+function Profiles.Handle(player, action, id, value)
+	local profile = gameplayProfile(player)
+	if not profile then
+		return false, "The archive is still opening."
+	end
+	if not validString(action, 24) or not validString(id, 80) then
+		return false, "That request is unavailable."
+	end
+	if action == "settings" then
+		return handleSettings(profile, id, value)
+	elseif action == "showroom" then
+		return handleShowroom(profile, id, value)
+	elseif action == "emote" then
+		return handleEmote(profile, id)
+	end
+	local item = Catalog.ById[id]
+	if not item then
+		return false, "That item is unavailable."
+	end
+	if action == "buy" then
+		return purchases.Prompt(profile, item)
+	elseif action == "devGrant" and profile.studioTest and profile.status == "studio" and item.targetRobux and item.kind ~= "bundle" then
+		profile.testOwned[id] = if profile.testOwned[id] then nil else true
+		-- This session has no persistent store.
+		if not owns(profile, id) and profile.data.equipped[item.kind] == id then
+			profile.data.equipped[item.kind] = nil
+		end
+		publish(profile)
+		return true, "Studio preview ownership updated."
+	elseif action == "tokenBuy" and item.tokenPrice and item.release then
+		if profile.status ~= "ready" and profile.status ~= "studio" then
+			return false, "The archive must be able to save this purchase."
+		end
+		if owns(profile, id) then
+			return false, "You already own this cosmetic."
+		end
+		if profile.data.tokens < item.tokenPrice then
+			return false, "You need more Elevator Tokens."
+		end
+		profile.data.tokens -= item.tokenPrice
+		profile.data.owned[id] = true
+		publish(profile)
+		return true, item.name .. " added to your inventory."
+	elseif action == "equip" and EQUIP_ATTRIBUTES[item.kind] and owns(profile, id) then
+		local equipped = profile.data.equipped
+		equipped[item.kind] = if equipped[item.kind] == id then nil else id
+		publish(profile)
+		return true, if equipped[item.kind] then item.name .. " equipped." else item.name .. " unequipped."
+	end
+	return false, "That action is unavailable."
+end
+
+function Profiles.Init(onChanged, onNotice)
+	assert(not purchases, "Profiles.Init may only be called once")
+	changed, notify = onChanged, onNotice
+	if not RunService:IsStudio() or PurchaseConfig.StudioData then
+		local ok, result = pcall(ProfileStore.open, PurchaseConfig.StoreName)
+		if ok then
+			store = result
+		else
+			warn("[Last Elevator] Profile store could not open:", result)
+		end
+	end
+	purchases = Purchases.new(PurchaseConfig, Catalog, {
+		sessions = sessions,
+		owns = owns,
+		publish = publish,
+		persist = persist,
+		notice = giveNotice,
+	})
+	Players.PlayerAdded:Connect(load)
+	Players.PlayerRemoving:Connect(function(player)
+		if sessions[player] then
+			close(sessions[player])
+		end
+	end)
+	for _, player in Players:GetPlayers() do
+		task.spawn(load, player)
+	end
+	task.spawn(function()
+		while not shuttingDown do
+			task.wait(AUTOSAVE_SECONDS)
+			if shuttingDown then
+				break
+			end
+			for _, profile in sessions do
+				if profile.lease and not profile.closing then
+					task.spawn(persist, profile, false)
+				end
+			end
+		end
+	end)
+	game:BindToClose(function()
+		shuttingDown = true
+		for _, profile in sessions do
+			task.spawn(close, profile)
+		end
+		local deadline = os.clock() + 25
+		while next(sessions) and os.clock() < deadline do
+			task.wait(0.1)
+		end
+	end)
+end
+
+return Profiles
+
+===== END FILE: src/server/Profiles.luau =====
+
+===== BEGIN FILE: src/server/ProfileStore.luau =====
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+
+local ProfileStore = {}
+local LOCK_SECONDS = 210
+local LOCK_ID = "ElevatorSession"
+local LOCK_UNTIL = "ElevatorSessionUntil"
+
+function ProfileStore.open(name)
+	return DataStoreService:GetDataStore(name)
+end
+
+local function metadataFor(keyInfo)
+	return if keyInfo then table.clone(keyInfo:GetMetadata()) else {}
+end
+
+local function retry(attempts, callback)
+	local lastError
+	for attempt = 1, attempts do
+		local ok, result, reason = pcall(callback)
+		if ok and result ~= nil then
+			return result, nil
+		end
+		lastError = if ok then reason else tostring(result)
+		if lastError == "lock-lost" or lastError == "incompatible" then
+			break
+		end
+		if attempt < attempts then
+			task.wait(math.min(4, 0.5 * 2 ^ (attempt - 1)) + math.random() * 0.2)
+		end
+	end
+	return nil, lastError
+end
+
+function ProfileStore.acquire(store, userId, normalize)
+	local key = "u_" .. tostring(userId)
+	local sessionId = HttpService:GenerateGUID(false)
+	local result, err = retry(6, function()
+		local reason
+		local value = store:UpdateAsync(key, function(previous, keyInfo)
+			local metadata = metadataFor(keyInfo)
+			local now = os.time()
+			if metadata[LOCK_ID] and metadata[LOCK_ID] ~= sessionId and (tonumber(metadata[LOCK_UNTIL]) or 0) > now then
+				reason = "locked"
+				return nil
+			end
+			local normalized = normalize(previous)
+			if not normalized then
+				reason = "incompatible"
+				return nil
+			end
+			metadata[LOCK_ID] = sessionId
+			metadata[LOCK_UNTIL] = now + LOCK_SECONDS
+			return normalized, { userId }, metadata
+		end)
+		return value, reason
+	end)
+	if not result then
+		return nil, err
+	end
+	return {
+		store = store,
+		key = key,
+		userId = userId,
+		sessionId = sessionId,
+		data = result,
+	}, nil
+end
+
+function ProfileStore.write(lease, snapshot, release, attempts)
+	return retry(attempts or 3, function()
+		local reason
+		local value = lease.store:UpdateAsync(lease.key, function(previous, keyInfo)
+			local metadata = metadataFor(keyInfo)
+			if metadata[LOCK_ID] ~= lease.sessionId then
+				reason = "lock-lost"
+				return nil
+			end
+			metadata[LOCK_ID] = if release then nil else lease.sessionId
+			metadata[LOCK_UNTIL] = if release then nil else os.time() + LOCK_SECONDS
+			local output = table.clone(snapshot)
+			-- A receipt write can reach Roblox even if the local call times out.
+			-- Later writes must preserve any permanent grants already in the store.
+			for _, field in { "receipts", "owned" } do
+				local flags = table.clone(snapshot[field])
+				if type(previous) == "table" and type(previous[field]) == "table" then
+					for id, granted in previous[field] do
+						if type(id) == "string" and #id <= 100 and granted == true then
+							flags[id] = true
+						end
+					end
+				end
+				output[field] = flags
+			end
+			return output, { lease.userId }, metadata
+		end)
+		return value, reason
+	end)
+end
+
+return ProfileStore
+
+===== END FILE: src/server/ProfileStore.luau =====
+

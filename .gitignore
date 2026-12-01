@@ -1,0 +1,6 @@
+.tools/
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxlx
+*.zip
+rojo-sourcemap.json
